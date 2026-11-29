@@ -4,7 +4,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from './icon';
-import { colors, fonts, type } from '../../constants/design';
+import { fonts, type } from '../../constants/design';
+import { useTheme } from '../../data/theme-store';
 
 type ScreenHeaderProps = {
   title: string;
@@ -14,11 +15,21 @@ type ScreenHeaderProps = {
 
 export function ScreenHeader({ title, right, onBack }: ScreenHeaderProps) {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   const handleBack =
     onBack ?? (() => (router.canGoBack() ? router.back() : router.replace('/map')));
 
   return (
-    <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
+    <View
+      style={[
+        styles.header,
+        {
+          paddingTop: insets.top + 16,
+          backgroundColor: colors.surface,
+          borderBottomColor: colors.borderStrong,
+        },
+      ]}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Go back"
@@ -26,9 +37,9 @@ export function ScreenHeader({ title, right, onBack }: ScreenHeaderProps) {
         onPress={handleBack}
         style={styles.back}
       >
-        <Icon name="chevron-left" size={26} />
+        <Icon name="chevron-left" size={26} color={colors.text} />
       </Pressable>
-      <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
+      <Text style={[styles.title, { color: colors.text }]} numberOfLines={1} accessibilityRole="header">
         {title}
       </Text>
       {right ? <View>{right}</View> : null}
@@ -37,7 +48,8 @@ export function ScreenHeader({ title, right, onBack }: ScreenHeaderProps) {
 }
 
 export function HeaderNote({ children }: { children: string }) {
-  return <Text style={styles.note}>{children}</Text>;
+  const { colors } = useTheme();
+  return <Text style={[styles.note, { color: colors.textMuted }]}>{children}</Text>;
 }
 
 const styles = StyleSheet.create({
@@ -47,11 +59,9 @@ const styles = StyleSheet.create({
     gap: 14,
     paddingHorizontal: 20,
     paddingBottom: 16,
-    backgroundColor: colors.surface,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.borderStrong,
   },
   back: { width: 28, alignItems: 'flex-start' },
   title: { ...type.heading, fontSize: 22, flex: 1 },
-  note: { fontFamily: fonts.regular, fontSize: 14, color: colors.textMuted },
+  note: { fontFamily: fonts.regular, fontSize: 14 },
 });

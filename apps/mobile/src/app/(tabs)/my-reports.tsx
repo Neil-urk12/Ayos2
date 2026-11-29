@@ -7,9 +7,10 @@ import { Button } from '../../components/ayos/button';
 import { Icon } from '../../components/ayos/icon';
 import { ReportRow } from '../../components/ayos/report-row';
 import { StatusBadge } from '../../components/ayos/status-badge';
-import { colors, fonts, radius, type } from '../../constants/design';
+import { fonts, radius, type } from '../../constants/design';
 import { othersCount, type Report } from '../../data/reports';
 import { useReports } from '../../data/reports-store';
+import { useTheme } from '../../data/theme-store';
 
 type Tab = 'open' | 'resolved';
 
@@ -25,6 +26,7 @@ function metaFor(report: Report) {
 
 export default function MyReportsScreen() {
   const { reports, confirmFix } = useReports();
+  const { colors } = useTheme();
   const [tab, setTab] = useState<Tab>('open');
 
   const mine = reports.filter((r) => r.mine);
@@ -34,12 +36,15 @@ export default function MyReportsScreen() {
   const listed = tab === 'open' ? open : resolved;
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top']}>
-      <Text style={styles.title} accessibilityRole="header">
+    <SafeAreaView style={[styles.screen, { backgroundColor: colors.background }]} edges={['top']}>
+      <Text style={[styles.title, { color: colors.text }]} accessibilityRole="header">
         My reports
       </Text>
 
-      <View style={styles.tabs} accessibilityRole="tablist">
+      <View
+        style={[styles.tabs, { borderBottomColor: colors.borderStrong }]}
+        accessibilityRole="tablist"
+      >
         {(
           [
             ['open', `Open (${open.length})`],
@@ -55,8 +60,21 @@ export default function MyReportsScreen() {
               onPress={() => setTab(key)}
               style={styles.tab}
             >
-              <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
-              <View style={[styles.tabLine, active && styles.tabLineActive]} />
+              <Text
+                style={[
+                  styles.tabText,
+                  { color: active ? colors.text : colors.textSecondary },
+                  active && styles.tabTextActive,
+                ]}
+              >
+                {label}
+              </Text>
+              <View
+                style={[
+                  styles.tabLine,
+                  { backgroundColor: active ? colors.primary : 'transparent' },
+                ]}
+              />
             </Pressable>
           );
         })}
@@ -65,12 +83,17 @@ export default function MyReportsScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         {tab === 'open' &&
           toConfirm.map((report) => (
-            <View key={report.id} style={[styles.card, styles.confirm]}>
+            <View
+              key={report.id}
+              style={[styles.card, styles.confirm, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            >
               <View style={styles.confirmHeader}>
                 <Icon name="check-circle" size={22} color={colors.success} />
-                <Text style={styles.confirmTitle}>LGU marked this fixed. Is it?</Text>
+                <Text style={[styles.confirmTitle, { color: colors.text }]}>
+                  LGU marked this fixed. Is it?
+                </Text>
               </View>
-              <Text style={styles.confirmMeta}>
+              <Text style={[styles.confirmMeta, { color: colors.textSecondary }]}>
                 {report.title} · {report.street} · fixed {report.resolvedOn}
               </Text>
               <View style={styles.confirmActions}>
@@ -93,14 +116,17 @@ export default function MyReportsScreen() {
           ))}
 
         {listed.length === 0 ? (
-          <Text style={styles.empty}>
+          <Text style={[styles.empty, { color: colors.textSecondary }]}>
             {tab === 'open'
               ? 'No open reports. Tap + to report a problem.'
               : 'Nothing resolved yet.'}
           </Text>
         ) : (
           listed.map((report) => (
-            <View key={report.id} style={[styles.card, styles.rowCard]}>
+            <View
+              key={report.id}
+              style={[styles.card, styles.rowCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            >
               <ReportRow
                 title={report.title}
                 meta={metaFor(report)}
@@ -125,7 +151,7 @@ export default function MyReportsScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
+  screen: { flex: 1 },
   title: { ...type.title, fontSize: 32, lineHeight: 38, paddingHorizontal: 16, paddingTop: 28 },
   tabs: {
     flexDirection: 'row',
@@ -133,32 +159,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     marginTop: 18,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.borderStrong,
   },
   tab: { paddingTop: 4 },
   tabText: {
     fontFamily: fonts.medium,
     fontSize: 17,
-    color: colors.textSecondary,
     marginBottom: 12,
   },
-  tabTextActive: { fontFamily: fonts.semibold, color: colors.text },
-  tabLine: { height: 3, borderRadius: 1.5, backgroundColor: 'transparent' },
-  tabLineActive: { backgroundColor: colors.primary },
+  tabTextActive: { fontFamily: fonts.semibold },
+  tabLine: { height: 3, borderRadius: 1.5 },
   content: { padding: 16, gap: 12 },
   card: {
-    backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.border,
   },
   confirm: { padding: 14, gap: 10 },
   confirmHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  confirmTitle: { flex: 1, fontFamily: fonts.semibold, fontSize: 16.5, color: colors.text },
-  confirmMeta: { ...type.meta, fontSize: 14.5, color: colors.textSecondary },
+  confirmTitle: { flex: 1, fontFamily: fonts.semibold, fontSize: 16.5 },
+  confirmMeta: { ...type.meta, fontSize: 14.5 },
   confirmActions: { flexDirection: 'row', gap: 8, marginTop: 4 },
   confirmButton: { flex: 1 },
   rowCard: { padding: 12 },
   badge: { marginTop: 4 },
-  empty: { ...type.body, color: colors.textSecondary, textAlign: 'center', paddingVertical: 40 },
+  empty: { ...type.body, textAlign: 'center', paddingVertical: 40 },
 });

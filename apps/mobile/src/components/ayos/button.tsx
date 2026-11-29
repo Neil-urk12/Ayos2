@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
 
-import { colors, fonts, radius } from '../../constants/design';
+import { fonts, radius } from '../../constants/design';
+import { useTheme } from '../../data/theme-store';
 
 type ButtonVariant = 'primary' | 'secondary' | 'success';
 
@@ -21,6 +22,30 @@ export function Button({
   disabled,
   style,
 }: ButtonProps) {
+  const { colors } = useTheme();
+
+  const variantStyle = {
+    primary: { backgroundColor: colors.primary },
+    success: { backgroundColor: colors.success },
+    secondary: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.borderStrong,
+    },
+  }[variant];
+
+  const pressedStyle = {
+    primary: { backgroundColor: colors.primaryPressed },
+    success: { opacity: 0.88 },
+    secondary: { backgroundColor: colors.background },
+  }[variant];
+
+  const labelColor = {
+    primary: colors.onPrimary,
+    success: colors.onPrimary,
+    secondary: colors.text,
+  }[variant];
+
   return (
     <Pressable
       accessibilityRole="button"
@@ -30,14 +55,14 @@ export function Button({
       style={({ pressed }) => [
         styles.base,
         size === 'lg' ? styles.lg : styles.md,
-        variantStyles[variant],
-        pressed && pressedStyles[variant],
+        variantStyle,
+        pressed && pressedStyle,
         disabled && styles.disabled,
         style,
       ]}
     >
       <Text
-        style={[styles.label, size === 'md' && styles.labelMd, labelStyles[variant]]}
+        style={[styles.label, size === 'md' && styles.labelMd, { color: labelColor }]}
         numberOfLines={1}
       >
         {label}
@@ -58,26 +83,4 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.5 },
   label: { fontFamily: fonts.semibold, fontSize: 16.5 },
   labelMd: { fontSize: 15 },
-});
-
-const variantStyles = StyleSheet.create({
-  primary: { backgroundColor: colors.primary },
-  success: { backgroundColor: colors.success },
-  secondary: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-  },
-});
-
-const pressedStyles = StyleSheet.create({
-  primary: { backgroundColor: colors.primaryPressed },
-  success: { opacity: 0.88 },
-  secondary: { backgroundColor: colors.background },
-});
-
-const labelStyles = StyleSheet.create({
-  primary: { color: colors.onPrimary },
-  success: { color: colors.onPrimary },
-  secondary: { color: colors.text },
 });

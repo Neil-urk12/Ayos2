@@ -15,8 +15,9 @@ import { Button } from '../components/ayos/button';
 import { FormMessage } from '../components/ayos/form-message';
 import { Icon } from '../components/ayos/icon';
 import { TextField } from '../components/ayos/text-field';
-import { colors, fonts, type } from '../constants/design';
+import { fonts, type } from '../constants/design';
 import { useAuth } from '../data/auth-store';
+import { useTheme } from '../data/theme-store';
 import { authErrorMessage } from '../lib/firebase/auth-errors';
 import {
   MIN_PASSWORD_LENGTH,
@@ -31,6 +32,7 @@ type Errors = Partial<Record<Field, string>>;
 
 export default function CreateAccountScreen() {
   const { signUp } = useAuth();
+  const { colors } = useTheme();
   const [form, setForm] = useState<Record<Field, string>>({
     fullName: '',
     email: '',
@@ -85,7 +87,7 @@ export default function CreateAccountScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -97,20 +99,20 @@ export default function CreateAccountScreen() {
         >
           <View style={styles.header}>
             <View style={styles.brand}>
-              <View style={styles.logo}>
+              <View style={[styles.logo, { backgroundColor: colors.primary }]}>
                 <Icon name="wrench" size={20} color={colors.onPrimary} />
               </View>
-              <Text style={styles.brandName}>AYOS</Text>
+              <Text style={[styles.brandName, { color: colors.text }]}>AYOS</Text>
             </View>
-            <Link href="/" style={styles.headerLink}>
+            <Link href="/" style={[styles.headerLink, { color: colors.primary }]}>
               Sign in
             </Link>
           </View>
 
-          <Text style={styles.headline} accessibilityRole="header">
+          <Text style={[styles.headline, { color: colors.text }]} accessibilityRole="header">
             Create your account
           </Text>
-          <Text style={styles.lede}>
+          <Text style={[styles.lede, { color: colors.textSecondary }]}>
             Register to report broken infrastructure and get updates from your local government unit
             (LGU).
           </Text>
@@ -201,14 +203,16 @@ export default function CreateAccountScreen() {
             />
 
             <View style={styles.footer}>
-              <Text style={styles.footerPrompt}>Already have an account? </Text>
-              <Link href="/" style={styles.link}>
+              <Text style={[styles.footerPrompt, { color: colors.textSecondary }]}>
+                Already have an account?{' '}
+              </Text>
+              <Link href="/" style={[styles.link, { color: colors.primary }]}>
                 Sign in
               </Link>
             </View>
           </View>
 
-          <Text style={styles.privacy}>
+          <Text style={[styles.privacy, { color: colors.textSecondary }]}>
             Your name, email and LGU are stored to process your reports, under the Data Privacy Act
             of 2012 (RA 10173).
           </Text>
@@ -219,7 +223,7 @@ export default function CreateAccountScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.background },
+  safeArea: { flex: 1 },
   flex: { flex: 1 },
   content: {
     flexGrow: 1,
@@ -238,7 +242,6 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 10,
-    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -246,12 +249,10 @@ const styles = StyleSheet.create({
     fontFamily: fonts.display,
     fontSize: 24,
     letterSpacing: 0.5,
-    color: colors.text,
   },
   headerLink: {
     fontFamily: fonts.semibold,
     fontSize: 15,
-    color: colors.primary,
     paddingVertical: 8,
     paddingHorizontal: 4,
   },
@@ -260,7 +261,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: 16,
     lineHeight: 23,
-    color: colors.textSecondary,
     marginBottom: 28,
   },
   form: { marginBottom: 28 },
@@ -275,18 +275,15 @@ const styles = StyleSheet.create({
   footerPrompt: {
     fontFamily: fonts.regular,
     fontSize: 15,
-    color: colors.textSecondary,
   },
   link: {
     fontFamily: fonts.medium,
     fontSize: 15,
-    color: colors.primary,
     textDecorationLine: 'underline',
   },
   privacy: {
     ...type.small,
     fontSize: 13,
-    color: colors.textSecondary,
     marginTop: 'auto',
   },
 });

@@ -1,9 +1,10 @@
 import { Tabs } from 'expo-router/js-tabs';
 
 import { TabBar } from '../../components/ayos/tab-bar';
-import { colors } from '../../constants/design';
+import { useTheme } from '../../data/theme-store';
 
 export default function TabLayout() {
+  const { colors } = useTheme();
   return (
     <Tabs
       tabBar={(props) => <TabBar {...props} />}

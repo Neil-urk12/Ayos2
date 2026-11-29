@@ -3,8 +3,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Icon, isIconName, type IconName } from '../../components/ayos/icon';
-import { colors, fonts, radius, type } from '../../constants/design';
+import { fonts, radius, type } from '../../constants/design';
 import defaultTipsJson from '../../data/default-tips.json';
+import { useTheme } from '../../data/theme-store';
 import { watchTips, type TipDoc } from '../../lib/firebase/tips';
 
 type UserType = 'motorists' | 'cyclists' | 'pedestrians';
@@ -63,16 +64,20 @@ const groups = [
 
 export default function SafetyTipsScreen() {
   const [tab, setTab] = useState<UserType>('motorists');
+  const { colors } = useTheme();
   const tipsByGroup = useTipsByGroup();
   const listed = tipsByGroup[tab];
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top']}>
-      <Text style={styles.title} accessibilityRole="header">
+    <SafeAreaView style={[styles.screen, { backgroundColor: colors.background }]} edges={['top']}>
+      <Text style={[styles.title, { color: colors.text }]} accessibilityRole="header">
         Safety tips
       </Text>
 
-      <View style={styles.tabs} accessibilityRole="tablist">
+      <View
+        style={[styles.tabs, { borderBottomColor: colors.borderStrong }]}
+        accessibilityRole="tablist"
+      >
         {groups.map(([key, label]) => {
           const active = tab === key;
           return (
@@ -83,36 +88,69 @@ export default function SafetyTipsScreen() {
               onPress={() => setTab(key)}
               style={styles.tab}
             >
-              <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
-              <View style={[styles.tabLine, active && styles.tabLineActive]} />
+              <Text
+                style={[
+                  styles.tabText,
+                  { color: active ? colors.text : colors.textSecondary },
+                  active && styles.tabTextActive,
+                ]}
+              >
+                {label}
+              </Text>
+              <View
+                style={[
+                  styles.tabLine,
+                  { backgroundColor: active ? colors.primary : 'transparent' },
+                ]}
+              />
             </Pressable>
           );
         })}
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={[styles.card, styles.banner]}>
+        <View
+          style={[
+            styles.card,
+            styles.banner,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
           <View style={styles.bannerHeader}>
             <Icon name="shield" size={22} color={colors.primary} />
-            <Text style={styles.bannerTitle}>Stay safe around reported hazards</Text>
+            <Text style={[styles.bannerTitle, { color: colors.text }]}>
+              Stay safe around reported hazards
+            </Text>
           </View>
-          <Text style={styles.bannerMeta}>
+          <Text style={[styles.bannerMeta, { color: colors.textSecondary }]}>
             Practical reminders while your LGU works on open road, drainage, and lighting fixes.
           </Text>
         </View>
 
         {listed.map((tip) => (
-          <View key={tip.id} style={[styles.card, styles.tipCard]}>
+          <View
+            key={tip.id}
+            style={[
+              styles.card,
+              styles.tipCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
             <View style={styles.tipHeader}>
-              <View style={styles.iconBox}>
+              <View
+                style={[
+                  styles.iconBox,
+                  { backgroundColor: colors.background, borderColor: colors.border },
+                ]}
+              >
                 <Icon name={tip.icon} size={20} color={colors.primary} />
               </View>
               <View style={styles.tipTitleGroup}>
-                <Text style={styles.tipCategory}>{tip.category}</Text>
-                <Text style={styles.tipTitle}>{tip.title}</Text>
+                <Text style={[styles.tipCategory, { color: colors.primary }]}>{tip.category}</Text>
+                <Text style={[styles.tipTitle, { color: colors.text }]}>{tip.title}</Text>
               </View>
             </View>
-            <Text style={styles.tipBody}>{tip.description}</Text>
+            <Text style={[styles.tipBody, { color: colors.textSecondary }]}>{tip.description}</Text>
           </View>
         ))}
       </ScrollView>
@@ -121,7 +159,7 @@ export default function SafetyTipsScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
+  screen: { flex: 1 },
   title: { ...type.title, fontSize: 32, lineHeight: 38, paddingHorizontal: 16, paddingTop: 28 },
   tabs: {
     flexDirection: 'row',
@@ -129,38 +167,31 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     marginTop: 18,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.borderStrong,
   },
   tab: { paddingTop: 4 },
   tabText: {
     fontFamily: fonts.medium,
     fontSize: 17,
-    color: colors.textSecondary,
     marginBottom: 12,
   },
-  tabTextActive: { fontFamily: fonts.semibold, color: colors.text },
-  tabLine: { height: 3, borderRadius: 1.5, backgroundColor: 'transparent' },
-  tabLineActive: { backgroundColor: colors.primary },
+  tabTextActive: { fontFamily: fonts.semibold },
+  tabLine: { height: 3, borderRadius: 1.5 },
   content: { padding: 16, gap: 12 },
   card: {
-    backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.border,
   },
   banner: { padding: 14, gap: 6 },
   bannerHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  bannerTitle: { flex: 1, fontFamily: fonts.semibold, fontSize: 16.5, color: colors.text },
-  bannerMeta: { ...type.meta, fontSize: 14.5, color: colors.textSecondary },
+  bannerTitle: { flex: 1, fontFamily: fonts.semibold, fontSize: 16.5 },
+  bannerMeta: { ...type.meta, fontSize: 14.5 },
   tipCard: { padding: 14, gap: 10 },
   tipHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   iconBox: {
     width: 42,
     height: 42,
     borderRadius: radius.md,
-    backgroundColor: colors.background,
     borderWidth: 1,
-    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -168,10 +199,9 @@ const styles = StyleSheet.create({
   tipCategory: {
     fontFamily: fonts.semibold,
     fontSize: 12.5,
-    color: colors.primary,
     textTransform: 'uppercase',
     letterSpacing: 0.4,
   },
-  tipTitle: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 21, color: colors.text },
-  tipBody: { ...type.body, fontSize: 14.5, lineHeight: 21, color: colors.textSecondary },
+  tipTitle: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 21 },
+  tipBody: { ...type.body, fontSize: 14.5, lineHeight: 21 },
 });

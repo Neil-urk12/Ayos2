@@ -7,7 +7,7 @@ import { Icon } from '../../components/ayos/icon';
 import { ReportMap } from '../../components/ayos/report-map';
 import { ReportRow } from '../../components/ayos/report-row';
 import { StatusBadge } from '../../components/ayos/status-badge';
-import { colors, fonts, radius, shadow, type } from '../../constants/design';
+import { fonts, radius, shadow, type } from '../../constants/design';
 import {
   categoryLabels,
   categoryOrder,
@@ -16,6 +16,7 @@ import {
   type Report,
 } from '../../data/reports';
 import { useReports } from '../../data/reports-store';
+import { useTheme } from '../../data/theme-store';
 
 type Filter = 'all' | Category;
 
@@ -25,6 +26,7 @@ const WIDE_RADIUS = 3000;
 export default function MapScreen() {
   const insets = useSafeAreaInsets();
   const { reports, userPosition } = useReports();
+  const { colors } = useTheme();
   // Height of the "Near you" sheet, so the map keeps its controls and logo above it.
   const [sheetHeight, setSheetHeight] = useState(0);
   const [filter, setFilter] = useState<Filter>('all');
@@ -50,7 +52,7 @@ export default function MapScreen() {
   const openReport = (report: Report) => router.push(`/report/${report.id}`);
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: colors.map }]}>
       <ReportMap
         reports={visible}
         userPosition={userPosition}
@@ -60,7 +62,7 @@ export default function MapScreen() {
 
       <View style={[styles.top, { paddingTop: insets.top + 12 }]}>
         <View style={styles.searchRow}>
-          <View style={styles.search}>
+          <View style={[styles.search, { backgroundColor: colors.surface }]}>
             <Icon name="search" size={20} color={colors.textMuted} />
             <TextInput
               value={query}
@@ -69,7 +71,7 @@ export default function MapScreen() {
               placeholderTextColor={colors.placeholder}
               accessibilityLabel="Search a street or barangay"
               returnKeyType="search"
-              style={styles.searchInput}
+              style={[styles.searchInput, { color: colors.text }]}
             />
           </View>
         </View>
@@ -87,9 +89,21 @@ export default function MapScreen() {
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
                 onPress={() => setFilter(option)}
-                style={[styles.chip, active && styles.chipActive]}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: active ? colors.text : colors.surface,
+                    borderColor: active ? colors.text : colors.borderStrong,
+                  },
+                ]}
               >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                <Text
+                  style={[
+                    styles.chipText,
+                    { color: active ? colors.onPrimary : colors.text },
+                    active && styles.chipTextActive,
+                  ]}
+                >
                   {option === 'all' ? 'All' : categoryLabels[option]}
                 </Text>
               </Pressable>
@@ -99,7 +113,7 @@ export default function MapScreen() {
       </View>
 
       <View
-        style={[styles.sheet, expanded && styles.sheetExpanded]}
+        style={[styles.sheet, expanded && styles.sheetExpanded, { backgroundColor: colors.surface }]}
         onLayout={(event) => setSheetHeight(event.nativeEvent.layout.height)}
       >
         <Pressable
@@ -109,14 +123,16 @@ export default function MapScreen() {
           style={styles.handleArea}
           hitSlop={8}
         >
-          <View style={styles.handle} />
+          <View style={[styles.handle, { backgroundColor: colors.borderStrong }]} />
         </Pressable>
 
         <View style={styles.sheetHeader}>
-          <Text style={styles.sheetTitle} accessibilityRole="header">
+          <Text style={[styles.sheetTitle, { color: colors.text }]} accessibilityRole="header">
             Near you
           </Text>
-          <Text style={styles.sheetNote}>Within {formatDistance(radiusLimit)}</Text>
+          <Text style={[styles.sheetNote, { color: colors.textMuted }]}>
+            Within {formatDistance(radiusLimit)}
+          </Text>
         </View>
 
         <ScrollView
@@ -125,7 +141,7 @@ export default function MapScreen() {
           contentContainerStyle={styles.list}
         >
           {listed.length === 0 ? (
-            <Text style={styles.empty}>No open reports here yet.</Text>
+            <Text style={[styles.empty, { color: colors.textMuted }]}>No open reports here yet.</Text>
           ) : (
             listed.map((report) => (
               <ReportRow
@@ -148,7 +164,7 @@ export default function MapScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.map },
+  screen: { flex: 1 },
   top: { position: 'absolute', top: 0, left: 0, right: 0, gap: 12 },
   searchRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 16 },
   search: {
@@ -158,7 +174,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     paddingHorizontal: 15,
-    backgroundColor: colors.surface,
     borderRadius: radius.md,
     ...shadow.card,
   },
@@ -167,7 +182,6 @@ const styles = StyleSheet.create({
     height: '100%',
     fontFamily: fonts.regular,
     fontSize: 16,
-    color: colors.text,
   },
   chips: { gap: 8, paddingHorizontal: 16 },
   chip: {
@@ -175,19 +189,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 15,
     justifyContent: 'center',
     borderRadius: radius.pill,
-    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
   },
-  chipActive: { backgroundColor: colors.text, borderColor: colors.text },
-  chipText: { fontFamily: fonts.medium, fontSize: 14.5, color: colors.text },
-  chipTextActive: { color: colors.onPrimary, fontFamily: fonts.semibold },
+  chipText: { fontFamily: fonts.medium, fontSize: 14.5 },
+  chipTextActive: { fontFamily: fonts.semibold },
   sheet: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: colors.surface,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
     paddingHorizontal: 16,
@@ -195,7 +205,7 @@ const styles = StyleSheet.create({
   },
   sheetExpanded: { top: '30%' },
   handleArea: { alignItems: 'center', paddingTop: 10, paddingBottom: 14 },
-  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: colors.borderStrong },
+  handle: { width: 40, height: 4, borderRadius: 2 },
   sheetHeader: {
     flexDirection: 'row',
     alignItems: 'baseline',

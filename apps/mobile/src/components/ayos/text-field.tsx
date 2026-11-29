@@ -10,7 +10,8 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import { colors, fonts, radius, type } from '../../constants/design';
+import { fonts, radius, type } from '../../constants/design';
+import { useTheme } from '../../data/theme-store';
 
 type TextFieldProps = TextInputProps & {
   ref?: Ref<TextInputInstance>;
@@ -23,10 +24,11 @@ type TextFieldProps = TextInputProps & {
 export function TextField({ label, error, containerStyle, style, ...inputProps }: TextFieldProps) {
   const id = useId();
   const labelId = `${id}-label`;
+  const { colors } = useTheme();
 
   return (
     <View style={containerStyle}>
-      <Text style={styles.label} nativeID={labelId}>
+      <Text style={[styles.label, { color: colors.text }]} nativeID={labelId}>
         {label}
       </Text>
       <TextInput
@@ -34,7 +36,15 @@ export function TextField({ label, error, containerStyle, style, ...inputProps }
         accessibilityLabel={label}
         accessibilityHint={error}
         placeholderTextColor={colors.placeholder}
-        style={[styles.input, error ? styles.inputError : null, style]}
+        style={[
+          styles.input,
+          {
+            backgroundColor: colors.surface,
+            borderColor: error ? colors.danger : colors.borderStrong,
+            color: colors.text,
+          },
+          style,
+        ]}
         {...inputProps}
       />
       {error ? (
@@ -50,15 +60,11 @@ const styles = StyleSheet.create({
   label: { ...type.label, fontSize: 15, marginBottom: 8 },
   input: {
     height: 50,
-    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
     borderRadius: radius.md,
     paddingHorizontal: 15,
     fontFamily: fonts.regular,
     fontSize: 16,
-    color: colors.text,
   },
-  inputError: { borderColor: colors.danger },
-  error: { ...type.meta, color: colors.danger, marginTop: 6 },
+  error: { ...type.meta, color: '#C81E1E', marginTop: 6 },
 });
