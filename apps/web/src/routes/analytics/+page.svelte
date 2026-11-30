@@ -18,7 +18,13 @@
 		<p class="subtitle">
 			Triage throughput, duplicate consolidation, and issue distribution across engineering categories.
 		</p>
-		<p class="sample-note" role="note">Sample data: these figures are placeholders, not live reports.</p>
+		{#if analytics.error}
+			<p class="sample-note" role="alert">{analytics.error}</p>
+		{:else if !analytics.loaded}
+			<p class="live-note" role="status">Loading live reports…</p>
+		{:else}
+			<p class="live-note" role="status">Live from reports in Firestore</p>
+		{/if}
 	</div>
 
 	<div class="controls">
@@ -154,6 +160,10 @@
 					</td>
 					<td class="col-num muted">{row.avgAgeDays} days</td>
 				</tr>
+			{:else}
+				<tr>
+					<td colspan="4" class="muted">No reports in this time window.</td>
+				</tr>
 			{/each}
 		</tbody>
 	</table>
@@ -192,6 +202,13 @@
 		color: #92400e;
 		font-size: 0.78rem;
 		font-weight: 600;
+	}
+
+	.live-note {
+		margin: 8px 0 0;
+		font-size: 0.78rem;
+		font-weight: 600;
+		color: #15803d;
 	}
 
 	.controls {
