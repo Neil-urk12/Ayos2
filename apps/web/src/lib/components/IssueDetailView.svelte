@@ -62,6 +62,25 @@
 	</div>
 </div>
 
+{#if issue.manualChecks.length > 0}
+	<div class="manual-banner" role="alert">
+		<div>
+			<strong>Needs manual check.</strong>
+			Photo analysis didn't finish, so duplicate matching for
+			{issue.manualChecks.length === 1 ? 'this report' : 'these reports'} used distance and time only.
+			Look at the photos below yourself.
+			<ul>
+				{#each issue.manualChecks as check (check.id)}
+					<li>{check.id}: {check.reason}</li>
+				{/each}
+			</ul>
+		</div>
+		<button type="button" class="btn-outline" onclick={() => queue.markPhotosChecked(issue.id)}>
+			Mark as checked
+		</button>
+	</div>
+{/if}
+
 {#if queue.removingIssueId === issue.id}
 	<div class="remove-wrap">
 		<RemoveIssueForm
@@ -290,6 +309,29 @@
 
 	.remove-wrap {
 		margin-bottom: 16px;
+	}
+
+	.manual-banner {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 12px;
+		background: #fffbeb;
+		border: 1px solid #fde68a;
+		color: #92400e;
+		padding: 10px 14px;
+		border-radius: 7px;
+		font-size: 0.8rem;
+		margin-bottom: 14px;
+	}
+
+	.manual-banner ul {
+		margin: 4px 0 0;
+		padding-left: 18px;
+	}
+
+	.manual-banner .btn-outline {
+		flex-shrink: 0;
 	}
 
 	.issue-header {

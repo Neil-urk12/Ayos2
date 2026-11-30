@@ -122,6 +122,9 @@
 									{#if rep.residentFlag}
 										<span class="flag-tag">· {rep.residentFlag}</span>
 									{/if}
+									{#if rep.manualCheck}
+										<span class="manual-tag" title={rep.manualCheck}>Needs manual check</span>
+									{/if}
 								</div>
 							</td>
 							<td class="col-group">
@@ -175,6 +178,12 @@
 					<dt>GPS accuracy</dt>
 					<dd>{detail.gpsAccuracy}</dd>
 				</div>
+				{#if detail.manualCheck}
+					<div>
+						<dt>Photo check</dt>
+						<dd><span class="manual-tag">Needs manual check</span> {detail.manualCheck}</dd>
+					</div>
+				{/if}
 				<div>
 					<dt>Issue group</dt>
 					<dd>{detail.groupCode ?? 'Not grouped yet'} ({detail.matchScore})</dd>
@@ -475,6 +484,17 @@
 	.pill.resolved {
 		background: #dcfce7;
 		color: #15803d;
+	}
+
+	.manual-tag {
+		display: inline-block;
+		margin-left: 4px;
+		padding: 1px 7px;
+		border-radius: 999px;
+		background: #fef3c7;
+		color: #92400e;
+		font-size: 0.68rem;
+		font-weight: 700;
 	}
 
 	.pill.removed {

@@ -95,7 +95,14 @@
 					<tr class="clickable-row" onclick={() => queue.openIssue(item.id)}>
 						<td class="col-rank muted">{index + 1}</td>
 						<td>
-							<div class="issue-title">{item.title}</div>
+							<div class="issue-title">
+								{item.title}
+								{#if item.manualChecks.length > 0}
+									<span class="manual-tag" title={item.manualChecks.map((m) => `${m.id}: ${m.reason}`).join(', ')}>
+										Needs manual check
+									</span>
+								{/if}
+							</div>
 							<div class="issue-meta">{item.category} · {item.street}, {item.barangay}</div>
 						</td>
 						<td class="col-num">{item.reports}</td>
@@ -267,6 +274,18 @@
 		font-size: 0.86rem;
 		font-weight: 600;
 		color: #0f172a;
+	}
+
+	.manual-tag {
+		display: inline-block;
+		margin-left: 6px;
+		padding: 1px 7px;
+		border-radius: 999px;
+		background: #fef3c7;
+		color: #92400e;
+		font-size: 0.68rem;
+		font-weight: 700;
+		vertical-align: middle;
 	}
 
 	.issue-meta {
