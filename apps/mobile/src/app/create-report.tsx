@@ -37,6 +37,7 @@ import {
 import { useAuth } from '../data/auth-store';
 import { useReports } from '../data/reports-store';
 import { useCurrentPlace } from '../lib/location';
+import { isOnline, NO_CONNECTION_MESSAGE } from '../lib/network';
 
 const MAX_PHOTOS = 3;
 
@@ -162,12 +163,15 @@ export default function CreateReportScreen() {
     ]);
   };
 
-  const send = () => {
-    const firstMissing = REQUIRED_FIELDS.find((field) => missing[field]);
-    if (firstMissing || !category || !place) {
-      setShowErrors(true);
-      const y = firstMissing ? fieldY.current[firstMissing] : undefined;
-      if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 16), animated: true });
+  const send = async () => {
+    if (!category || !place || checking) return;
+    setOffline(false);
+    // Offline, keep everything on the form and say so instead of saving (spec: "No connection").
+    setChecking(true);
+    const online = await isOnline();
+    setChecking(false);
+    if (!online) {
+      setOffline(true);
       return;
     }
     const draft: ReportDraft = {

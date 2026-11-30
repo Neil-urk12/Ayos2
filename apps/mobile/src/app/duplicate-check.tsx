@@ -1,8 +1,10 @@
 import { Link, Redirect, router } from 'expo-router';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '../components/ayos/button';
+import { FormMessage } from '../components/ayos/form-message';
 import { PhotoThumb } from '../components/ayos/photo-thumb';
 import { ScreenHeader } from '../components/ayos/screen-header';
 import { StatusBadge } from '../components/ayos/status-badge';
@@ -10,11 +12,14 @@ import { colors, fonts, radius, type } from '../constants/design';
 import { formatDistance, othersCount, statusLabels } from '../data/reports';
 import { useAuth } from '../data/auth-store';
 import { useReports } from '../data/reports-store';
+import { isOnline, NO_CONNECTION_MESSAGE } from '../lib/network';
 
 export default function DuplicateCheckScreen() {
   const insets = useSafeAreaInsets();
   const { draft, findSimilar, joinExisting, submitNew } = useReports();
   const { isGuest } = useAuth();
+  const [checking, setChecking] = useState(false);
+  const [offline, setOffline] = useState(false);
 
   // A draft can outlive the account that wrote it; create-report shows guests why they can't report.
   if (!draft || isGuest) {
@@ -28,8 +33,22 @@ export default function DuplicateCheckScreen() {
     router.push({ pathname: '/report/[id]', params: { id, sent: '1' } });
   };
 
+  /** Runs `submit` only when online; offline, the draft stays and "No connection" shows. */
+  const sendIfOnline = async (submit: () => string) => {
+    if (checking) return;
+    setOffline(false);
+    setChecking(true);
+    const online = await isOnline();
+    setChecking(false);
+    if (!online) {
+      setOffline(true);
+      return;
+    }
+    showReport(submit());
+  };
+
   // Remembered as a hint for LGU staff: the user saw this match and said it's different.
-  const submitAsNew = () => showReport(submitNew(draft, match?.report.id));
+  const submitAsNew = () => sendIfOnline(() => submitNew(draft, match?.report.id));
 
   if (!match) {
     return <Redirect href="/create-report" />;
@@ -113,16 +132,27 @@ export default function DuplicateCheckScreen() {
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+        {offline ? <FormMessage tone="error" text={NO_CONNECTION_MESSAGE} /> : null}
         {fixed ? (
-          <Button label="It’s back, report it again" onPress={() => showReport(submitNew(draft))} />
+          <Button
+            label={checking ? 'Checking connection…' : 'It’s back, report it again'}
+            onPress={() => sendIfOnline(() => submitNew(draft))}
+            disabled={checking}
+          />
         ) : (
           <Button
-            label="Looks the same, add my report"
-            onPress={() => showReport(joinExisting(match.report.id))}
+            label={checking ? 'Checking connection…' : 'Same problem, add my report'}
+            onPress={() => sendIfOnline(() => joinExisting(match.report.id))}
+            disabled={checking}
           />
         )}
-        <Button label="Different, submit as new" variant="secondary" onPress={submitAsNew} />
-        <Text style={styles.footerNote}>Not sure? Pick Different. LGU staff check every match.</Text>
+        <Button
+          label="Different problem, submit new"
+          variant="secondary"
+          onPress={submitAsNew}
+          disabled={checking}
+        />
+        <Text style={styles.footerNote}>Not sure? Submit new. LGU staff check every match.</Text>
       </View>
     </View>
   );

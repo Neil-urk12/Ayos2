@@ -54,6 +54,11 @@ export interface IssueGroup {
 	severityScore: number; // 1–5
 	severitySelect: string;
 	safetyImpact: string;
+	/** Residents' "Is it still there?" answers on the group (FR-11). */
+	confirmStillThere: number;
+	confirmFixed: number;
+	/** "Looks fixed" answers staff haven't reviewed yet; > 0 flags the issue for a check. */
+	unreviewedFixed: number;
 	/** Reports in the group whose photo check failed or timed out, with the reason. */
 	manualChecks: { id: string; reason: string }[];
 	residentUpdate: string;
@@ -132,6 +137,13 @@ function buildGroup(lead: ReportDoc, drafts: Record<string, string>, now: number
 		severityScore: severity,
 		severitySelect: severityOptions[severity] ?? severityOptions[DEFAULT_SEVERITY],
 		safetyImpact,
+		confirmStillThere: lead.confirmStillThere ?? 0,
+		confirmFixed: lead.confirmFixed ?? 0,
+		// Only open issues need a check; a resolved or removed one is already closed.
+		unreviewedFixed:
+			lead.status === 'resolved' || lead.status === 'removed'
+				? 0
+				: Math.max(0, (lead.confirmFixed ?? 0) - (lead.fixReviewedCount ?? 0)),
 		manualChecks: members.flatMap((m) => {
 			const reason = manualCheckReason(m, now);
 			return reason ? [{ id: m.id, reason }] : [];
@@ -162,9 +174,23 @@ function errorText(error: unknown) {
 	return error instanceof Error ? error.message : String(error);
 }
 
+/** Queue status filter: 'OPEN' (the default) is every group still being worked on. */
+export type StatusFilter = 'OPEN' | 'ALL' | IssueStatus;
+
+export const statusFilterOptions: { value: StatusFilter; label: string }[] = [
+	{ value: 'OPEN', label: 'All open' },
+	{ value: 'Received', label: 'Received' },
+	{ value: 'Verified', label: 'Verified' },
+	{ value: 'In progress', label: 'In progress' },
+	{ value: 'Resolved', label: 'Resolved' },
+	{ value: 'Removed', label: 'Removed' },
+	{ value: 'ALL', label: 'All statuses' }
+];
+
 class QueueState {
 	selectedCategory = $state<string>('ALL');
 	selectedBarangay = $state<string>('ALL');
+	selectedStatus = $state<StatusFilter>('OPEN');
 	selectedIssueId = $state<string | null>(null);
 	feedback = $state<string | null>(null);
 	/** The issue whose "Remove report" confirmation is open, if any. */
@@ -181,15 +207,20 @@ class QueueState {
 	categories = $derived(Array.from(new Set(this.items.map((i) => i.category))).sort());
 	barangays = $derived(Array.from(new Set(this.items.map((i) => i.barangay))).sort());
 
-	/** Open groups (not resolved or removed) matching the filters, highest score first. */
+	/** Groups matching the filters (by default the open ones), highest score first. */
 	filteredItems = $derived(
 		this.items
 			.filter((item) => {
-				const open = item.status !== 'Resolved' && item.status !== 'Removed';
+				const status = this.selectedStatus;
+				const matchStatus =
+					status === 'ALL' ||
+					(status === 'OPEN'
+						? item.status !== 'Resolved' && item.status !== 'Removed'
+						: item.status === status);
 				const matchCat = this.selectedCategory === 'ALL' || item.category === this.selectedCategory;
 				const matchBrgy =
 					this.selectedBarangay === 'ALL' || item.barangay === this.selectedBarangay;
-				return open && matchCat && matchBrgy;
+				return matchStatus && matchCat && matchBrgy;
 			})
 			.sort((a, b) => b.score - a.score)
 	);
@@ -256,6 +287,8 @@ class QueueState {
 				patch.verifiedAtTs = now;
 			}
 			if (status === 'resolved') {
+				// Resolving answers the residents' "Looks fixed" reports, so they're reviewed.
+				if (member.id === issueId) patch.fixReviewedCount = member.confirmFixed ?? 0;
 				patch.resolvedOn = formatDay(now);
 				patch.resolvedAtTs = now;
 				// The mobile app asks the reporter "LGU marked this fixed. Is it?"
@@ -403,6 +436,21 @@ class QueueState {
 		} catch (error) {
 			this.feedback = `Couldn't restore ${issueId}: ${errorText(error)}`;
 			return false;
+		}
+	}
+
+	/**
+	 * Clears the "Looks fixed" flag without resolving: staff checked and it's still broken. New
+	 * "Looks fixed" answers after this flag it again.
+	 */
+	async dismissLooksFixed(issueId: string) {
+		const lead = reports.byId(issueId);
+		if (!lead) return;
+		try {
+			await updateDoc(reportRef(issueId), { fixReviewedCount: lead.confirmFixed ?? 0 });
+			this.feedback = `Kept ${issueId} open; the "Looks fixed" answers are marked as reviewed.`;
+		} catch (error) {
+			this.feedback = `Couldn't update ${issueId}: ${errorText(error)}`;
 		}
 	}
 

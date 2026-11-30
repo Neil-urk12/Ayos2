@@ -1,7 +1,7 @@
 <script lang="ts">
 	import IssueDetailView from '#lib/components/IssueDetailView.svelte';
 	import { duplicates } from '#lib/state/duplicates.svelte.ts';
-	import { queue } from '#lib/state/queue.svelte.ts';
+	import { queue, statusFilterOptions } from '#lib/state/queue.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
 
 	function scoreColor(score: number): string {
@@ -14,6 +14,8 @@
 	function statusClass(status: string): string {
 		if (status === 'In progress') return 'pill progress';
 		if (status === 'Verified') return 'pill verified';
+		if (status === 'Resolved') return 'pill resolved';
+		if (status === 'Removed') return 'pill removed';
 		return 'pill received';
 	}
 </script>
@@ -43,6 +45,12 @@
 			{/each}
 		</select>
 
+		<select bind:value={queue.selectedStatus} aria-label="Filter by status" class="select">
+			{#each statusFilterOptions as option (option.value)}
+				<option value={option.value}>{option.label}</option>
+			{/each}
+		</select>
+
 		<button type="button" class="btn-export" onclick={() => queue.exportCsv()}>
 			Export CSV
 		</button>
@@ -51,7 +59,9 @@
 
 <section class="kpi-grid" aria-label="Key metrics">
 	<div class="kpi-card">
-		<div class="kpi-label">Open issue groups</div>
+		<div class="kpi-label">
+			{queue.selectedStatus === 'OPEN' ? 'Open issue groups' : 'Issue groups shown'}
+		</div>
 		<div class="kpi-value">{queue.filteredItems.length}</div>
 		<div class="kpi-note">From {queue.reportTotal} {queue.reportTotal === 1 ? 'report' : 'reports'}</div>
 	</div>
@@ -97,6 +107,11 @@
 						<td>
 							<div class="issue-title">
 								{item.title}
+								{#if item.unreviewedFixed > 0}
+									<span class="fixed-tag" title="{item.unreviewedFixed} new “Looks fixed” from residents">
+										Looks fixed · {item.unreviewedFixed}
+									</span>
+								{/if}
 								{#if item.manualChecks.length > 0}
 									<span class="manual-tag" title={item.manualChecks.map((m) => `${m.id}: ${m.reason}`).join(', ')}>
 										Needs manual check
@@ -121,6 +136,10 @@
 						<td class="col-status">
 							<span class={statusClass(item.status)}>{item.status}</span>
 						</td>
+					</tr>
+				{:else}
+					<tr>
+						<td colspan="6" class="empty-row">No issue groups match these filters.</td>
 					</tr>
 				{/each}
 			</tbody>
@@ -276,6 +295,18 @@
 		color: #0f172a;
 	}
 
+	.fixed-tag {
+		display: inline-block;
+		margin-left: 6px;
+		padding: 1px 7px;
+		border-radius: 999px;
+		background: #d1fae5;
+		color: #065f46;
+		font-size: 0.68rem;
+		font-weight: 700;
+		vertical-align: middle;
+	}
+
 	.manual-tag {
 		display: inline-block;
 		margin-left: 6px;
@@ -336,6 +367,23 @@
 	.pill.verified {
 		background: #dbeafe;
 		color: #1d4ed8;
+	}
+
+	.empty-row {
+		padding: 28px 16px;
+		text-align: center;
+		color: #94a3b8;
+		font-size: 0.82rem;
+	}
+
+	.pill.resolved {
+		background: #dcfce7;
+		color: #166534;
+	}
+
+	.pill.removed {
+		background: #fee2e2;
+		color: #991b1b;
 	}
 
 	.pill.received {
