@@ -118,7 +118,7 @@ function buildSuggestion(
 		existingGroup: {
 			code: group.id,
 			reportCount: group.reportCount,
-			title: group.title,
+			title: group.description?.trim() || group.title,
 			category: categoryLabels[group.category] ?? group.category,
 			street: group.street,
 			firstReported: group.reportedOn,
