@@ -19,6 +19,18 @@ type Step = { title: string; detail: string; state: StepState };
 const statusOrder = ['received', 'verified', 'in_progress', 'resolved'] as const;
 
 function buildSteps(report: Report): Step[] {
+  if (report.status === 'removed') {
+    return [
+      { title: 'Received', detail: report.receivedAt, state: 'done' },
+      {
+        title: 'Removed',
+        detail: report.statusNote
+          ? `LGU staff removed this report · ${report.statusNote}`
+          : 'LGU staff removed this report. It no longer shows on the map.',
+        state: 'done',
+      },
+    ];
+  }
   const reached = statusOrder.indexOf(report.status);
   const stateFor = (index: number): StepState => {
     if (index < reached) return 'done';
@@ -106,7 +118,8 @@ export default function ReportScreen() {
           </View>
         </View>
 
-        <ConfirmCard report={report} />
+        {/* A removed report isn't a live issue, so there's nothing to confirm. */}
+        {report.status !== 'removed' && <ConfirmCard report={report} />}
 
         <View style={[styles.card, styles.progress]}>
           <Text style={styles.progressTitle} accessibilityRole="header">

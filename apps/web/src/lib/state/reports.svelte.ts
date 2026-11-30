@@ -3,7 +3,8 @@ import { collection, doc, onSnapshot, type DocumentData, type Timestamp } from '
 import { db } from '#lib/firebase.ts';
 
 export type CategoryCode = 'road' | 'drainage' | 'streetlight' | 'sidewalk';
-export type StatusCode = 'received' | 'verified' | 'in_progress' | 'resolved';
+/** 'removed': taken down by staff as invalid; the mobile app hides it from public views. */
+export type StatusCode = 'received' | 'verified' | 'in_progress' | 'resolved' | 'removed';
 
 export const categoryLabels: Record<CategoryCode, string> = {
 	road: 'Road damage',
@@ -16,7 +17,8 @@ export const statusLabels: Record<StatusCode, string> = {
 	received: 'Received',
 	verified: 'Verified',
 	in_progress: 'In progress',
-	resolved: 'Resolved'
+	resolved: 'Resolved',
+	removed: 'Removed'
 };
 
 /**
@@ -54,6 +56,9 @@ export interface ReportDoc {
 	/** When staff marked it resolved, for the time-to-resolve KPI. */
 	resolvedAtTs?: Date;
 	awaitingConfirmation?: boolean;
+	/** Status and note from before staff removed it; put back on restore. */
+	preRemoval?: { status: StatusCode; statusNote: string | null };
+	removedBy?: string;
 	/** 1–5, set by staff on the issue page. */
 	severity?: number;
 	/** The group (report id) this report was merged into by duplicate review. */

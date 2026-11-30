@@ -1,5 +1,6 @@
 export type Category = 'road' | 'drainage' | 'streetlight' | 'sidewalk';
-export type ReportStatus = 'received' | 'verified' | 'in_progress' | 'resolved';
+/** 'removed': staff took it down as invalid; hidden from the map and list, shown only to its reporters. */
+export type ReportStatus = 'received' | 'verified' | 'in_progress' | 'resolved' | 'removed';
 
 export type Report = {
   id: string;
@@ -76,6 +77,7 @@ export const statusLabels: Record<ReportStatus, string> = {
   verified: 'Verified',
   in_progress: 'In progress',
   resolved: 'Resolved',
+  removed: 'Removed',
 };
 
 /**

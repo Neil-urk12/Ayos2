@@ -121,7 +121,7 @@ def on_report_created(event: firestore_fn.Event[firestore_fn.DocumentSnapshot | 
         .where(filter=FieldFilter("category", "==", report.get("category")))
         .where(filter=FieldFilter("createdAt", ">=", oldest))
         # Only what's read below; skips the thumbnails (up to 60 KB each).
-        .select(["location", "map", "mergedInto"])
+        .select(["location", "map", "mergedInto", "status"])
         .stream()
     ]
     nearby_ids = [
@@ -129,6 +129,8 @@ def on_report_created(event: firestore_fn.Event[firestore_fn.DocumentSnapshot | 
         for gid, group in candidates
         if gid != report_id
         and not group.get("mergedInto")
+        # Staff removed it as invalid, so it's no longer an issue group to match.
+        and group.get("status") != "removed"
         and scoring.report_distance(report, group) <= settings.radius_meters
     ]
     group_vectors = _group_embeddings(nearby_ids) if vector and nearby_ids else {}
