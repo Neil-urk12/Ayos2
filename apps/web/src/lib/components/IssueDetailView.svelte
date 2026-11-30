@@ -1,11 +1,18 @@
 <script lang="ts">
 	import type { IssueGroup, IssueStatus } from '#lib/state/queue.svelte.ts';
 	import { queue } from '#lib/state/queue.svelte.ts';
+	import { photos } from '#lib/state/photos.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
 
 	let { issue }: { issue: IssueGroup } = $props();
 
 	const weights = $derived(settings.current.weights);
+
+	// A string, so the effect only reruns when the group's reports change, not on every snapshot.
+	const memberKey = $derived(issue.reportItems.map((r) => r.id).join(','));
+	const memberIds = $derived(memberKey.split(','));
+	$effect(() => photos.watch(memberKey.split(',')));
+	const groupPhotos = $derived(photos.forReports(memberIds));
 </script>
 
 <div class="detail-topbar">
@@ -52,11 +59,23 @@
 	<div class="left-col">
 		<section class="panel" aria-label="Photos from all reports">
 			<h2>Photos from all reports</h2>
-			<div class="photo-grid">
-				{#each { length: issue.photoCount }, i (i)}
-					<div class="photo-tile" title="Report photo #{i + 1}"></div>
-				{/each}
-			</div>
+			{#if groupPhotos === null}
+				<div class="photo-grid">
+					{#each { length: issue.photoCount }, i (i)}
+						<div class="photo-tile" title="Loading photo…"></div>
+					{/each}
+				</div>
+			{:else if groupPhotos.length === 0}
+				<p class="muted-note">No photos were attached to these reports.</p>
+			{:else}
+				<div class="photo-grid">
+					{#each groupPhotos as photo, i (photo.id)}
+						<div class="photo-tile" title="Photo {i + 1} · {photo.reportId}">
+							<img src={photo.src} alt="Photo {i + 1} from report {photo.reportId}" loading="lazy" />
+						</div>
+					{/each}
+				</div>
+			{/if}
 		</section>
 
 		<section class="panel" aria-label="Reports in this group">
@@ -301,6 +320,15 @@
 		aspect-ratio: 4 / 3;
 		background: #d6d3cd;
 		border-radius: 6px;
+		overflow: hidden;
+		display: block;
+	}
+
+	.photo-tile img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		display: block;
 	}
 
 	.panel-head-row {

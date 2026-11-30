@@ -3,6 +3,7 @@ import { arrayUnion, increment, runTransaction, serverTimestamp } from 'firebase
 
 import { db } from '#lib/firebase.ts';
 import { staff } from './auth.svelte.ts';
+import { photos } from './photos.svelte.ts';
 import {
 	categoryLabels,
 	DAY_MS,
@@ -45,6 +46,8 @@ export interface DuplicateSuggestion {
 		firstReported: string;
 		status: string;
 		photos: string[];
+		/** The lead and every report merged into it, for loading their photos. */
+		memberIds: string[];
 	};
 	metrics: {
 		badge: string;
@@ -115,7 +118,8 @@ function buildSuggestion(
 			street: group.street,
 			firstReported: group.reportedOn,
 			status: statusLabels[group.status],
-			photos: members.map((m, i) => `Photo ${i + 1} of ${members.length} · ${m.id}`)
+			photos: members.map((m, i) => `Photo ${i + 1} of ${members.length} · ${m.id}`),
+			memberIds: members.map((m) => m.id)
 		},
 		metrics: {
 			badge: group.status === 'resolved' ? 'Possible recurrence' : 'Likely duplicate',
@@ -220,7 +224,8 @@ class DuplicateReviewState {
 
 	nextPhoto() {
 		if (!this.current) return;
-		const totalPhotos = this.current.existingGroup.photos.length;
+		const loaded = photos.forReports(this.current.existingGroup.memberIds);
+		const totalPhotos = loaded?.length || this.current.existingGroup.photos.length;
 		if (totalPhotos === 0) return;
 		this.activePhotoIndex = (this.activePhotoIndex + 1) % totalPhotos;
 	}
