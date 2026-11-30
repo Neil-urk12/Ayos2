@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { PhotoThumb } from './photo-thumb';
-import { colors, fonts, type } from '../../constants/design';
+import { fonts, type } from '../../constants/design';
+import { useTheme } from '../../data/theme-store';
 
 type ReportRowProps = {
   title: string;
@@ -29,6 +30,8 @@ export function ReportRow({
   showPhotoIcon = true,
   onPress,
 }: ReportRowProps) {
+  const { colors } = useTheme();
+
   return (
     <Pressable
       accessibilityRole="button"
@@ -37,10 +40,10 @@ export function ReportRow({
     >
       <PhotoThumb uri={photoUri} tone={photoTone} size={thumbSize} showIcon={showPhotoIcon} />
       <View style={styles.body}>
-        <Text style={styles.title} numberOfLines={2}>
+        <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
           {title}
         </Text>
-        <Text style={styles.meta} numberOfLines={2}>
+        <Text style={[styles.meta, { color: colors.textMuted }]} numberOfLines={2}>
           {meta}
         </Text>
         {footer}
@@ -54,6 +57,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   pressed: { opacity: 0.7 },
   body: { flex: 1, gap: 2 },
-  title: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 21, color: colors.text },
+  title: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 21 },
   meta: { ...type.meta, fontSize: 14 },
 });

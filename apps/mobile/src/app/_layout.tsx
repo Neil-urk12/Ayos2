@@ -11,23 +11,26 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
-import { colors } from '../constants/design';
 import { AuthProvider, useAuth } from '../data/auth-store';
 import { ReportsProvider } from '../data/reports-store';
+import { ThemeProvider, useTheme } from '../data/theme-store';
 import { useOpenReportFromNotification } from '../lib/notifications';
 
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   return (
-    <AuthProvider>
-      <RootNavigator />
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <RootNavigator />
+      </AuthProvider>
+    </ThemeProvider>
   );
 }
 
 function RootNavigator() {
   const { signedIn, initializing } = useAuth();
+  const { colors, isDark } = useTheme();
   // Tapping a status notification opens that report, once the signed-in screens exist.
   useOpenReportFromNotification(signedIn && !initializing);
   const [loaded, error] = useFonts({
@@ -59,7 +62,7 @@ function RootNavigator() {
   // blocked, so the router ended up on "Unmatched route".
   return (
     <ReportsProvider>
-      <StatusBar style="dark" />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
           headerShown: false,

@@ -16,8 +16,9 @@ import { Button } from '../components/ayos/button';
 import { FormMessage } from '../components/ayos/form-message';
 import { Icon, type IconName } from '../components/ayos/icon';
 import { TextField } from '../components/ayos/text-field';
-import { colors, fonts, radius, type } from '../constants/design';
+import { fonts, radius, type } from '../constants/design';
 import { useAuth } from '../data/auth-store';
+import { useTheme } from '../data/theme-store';
 import { authErrorMessage } from '../lib/firebase/auth-errors';
 import { validateEmail } from '../lib/validation';
 
@@ -69,6 +70,7 @@ function SignInScreen({
   const [busy, setBusy] = useState<'signIn' | 'guest' | 'reset' | null>(null);
   const passwordRef = useRef<TextInputInstance>(null);
   const { signIn, signInAsGuest, resetPassword } = useAuth();
+  const { colors } = useTheme();
 
   // On success the route guard in _layout.tsx moves the user to the map.
   const submit = async () => {
@@ -128,7 +130,7 @@ function SignInScreen({
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -140,13 +142,13 @@ function SignInScreen({
         >
           <View style={styles.header}>
             <View style={styles.brand}>
-              <View style={styles.logo}>
+              <View style={[styles.logo, { backgroundColor: colors.primary }]}>
                 <Icon name="wrench" size={20} color={colors.onPrimary} />
               </View>
-              <Text style={styles.brandName}>AYOS</Text>
+              <Text style={[styles.brandName, { color: colors.text }]}>AYOS</Text>
             </View>
 
-            <View style={styles.languageToggle} accessibilityRole="radiogroup">
+            <View style={[styles.languageToggle, { backgroundColor: colors.border }]} accessibilityRole="radiogroup">
               {(['en', 'ceb'] as const).map((code) => {
                 const active = language === code;
                 return (
@@ -156,9 +158,18 @@ function SignInScreen({
                     accessibilityState={{ checked: active }}
                     accessibilityLabel={code === 'en' ? 'English' : 'Cebuano'}
                     onPress={() => setLanguage(code)}
-                    style={[styles.languageOption, active && styles.languageOptionActive]}
+                    style={[
+                      styles.languageOption,
+                      active && [styles.languageOptionActive, { backgroundColor: colors.surface }],
+                    ]}
                   >
-                    <Text style={[styles.languageText, active && styles.languageTextActive]}>
+                    <Text
+                      style={[
+                        styles.languageText,
+                        { color: active ? colors.text : colors.textMuted },
+                        active && styles.languageTextActive,
+                      ]}
+                    >
                       {code.toUpperCase()}
                     </Text>
                   </Pressable>
@@ -167,19 +178,25 @@ function SignInScreen({
             </View>
           </View>
 
-          <Text style={styles.headline} accessibilityRole="header">
+          <Text style={[styles.headline, { color: colors.text }]} accessibilityRole="header">
             Report broken roads, clogged drains and dead streetlights.
           </Text>
-          <Text style={styles.lede}>
+          <Text style={[styles.lede, { color: colors.textSecondary }]}>
             Send a photo and a pin. Your LGU groups matching reports and tells you when it&apos;s
             fixed.
           </Text>
 
           <View style={styles.features}>
             {features.map((feature) => (
-              <View key={feature.label} style={styles.featureCard}>
+              <View
+                key={feature.label}
+                style={[
+                  styles.featureCard,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
                 <Icon name={feature.icon} size={22} color={colors.primary} />
-                <Text style={styles.featureLabel}>{feature.label}</Text>
+                <Text style={[styles.featureLabel, { color: colors.text }]}>{feature.label}</Text>
               </View>
             ))}
           </View>
@@ -231,19 +248,23 @@ function SignInScreen({
               accessibilityState={{ disabled: busy !== null }}
               disabled={busy !== null}
               onPress={continueAsGuest}
-              style={({ pressed }) => [styles.guestButton, pressed && styles.guestButtonPressed]}
+              style={({ pressed }) => [
+                styles.guestButton,
+                { backgroundColor: colors.surface, borderColor: colors.borderStrong },
+                pressed && styles.guestButtonPressed,
+              ]}
             >
-              <Text style={styles.guestButtonText}>
+              <Text style={[styles.guestButtonText, { color: colors.primary }]}>
                 {busy === 'guest' ? 'Signing in…' : 'Sign in as guest'}
               </Text>
             </Pressable>
 
             <View style={styles.links}>
-              <Link href="/create-account" style={styles.link}>
+              <Link href="/create-account" style={[styles.link, { color: colors.primary }]}>
                 Create an account
               </Link>
               <Text
-                style={styles.link}
+                style={[styles.link, { color: colors.primary }]}
                 accessibilityRole="link"
                 accessibilityState={{ disabled: busy !== null }}
                 onPress={forgotPassword}
@@ -253,10 +274,10 @@ function SignInScreen({
             </View>
           </View>
 
-          <Text style={styles.privacy}>
+          <Text style={[styles.privacy, { color: colors.textSecondary }]}>
             Your photos and location are used only to process your report, under the Data Privacy
             Act of 2012 (RA 10173).{'\n'}
-            <Text style={styles.privacyLink} accessibilityRole="link">
+            <Text style={[styles.privacyLink, { color: colors.primary }]} accessibilityRole="link">
               Privacy notice
             </Text>
           </Text>
@@ -267,7 +288,7 @@ function SignInScreen({
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.background },
+  safeArea: { flex: 1 },
   flex: { flex: 1 },
   content: {
     flexGrow: 1,
@@ -286,7 +307,6 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 10,
-    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -294,11 +314,9 @@ const styles = StyleSheet.create({
     fontFamily: fonts.display,
     fontSize: 24,
     letterSpacing: 0.5,
-    color: colors.text,
   },
   languageToggle: {
     flexDirection: 'row',
-    backgroundColor: '#E6E9EE',
     borderRadius: radius.pill,
     padding: 3,
   },
@@ -310,7 +328,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   languageOptionActive: {
-    backgroundColor: colors.surface,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.1,
@@ -320,25 +337,21 @@ const styles = StyleSheet.create({
   languageText: {
     fontFamily: fonts.semibold,
     fontSize: 13,
-    color: colors.textMuted,
   },
-  languageTextActive: { color: colors.text },
+  languageTextActive: {},
   headline: { ...type.hero, marginBottom: 14 },
   lede: {
     fontFamily: fonts.regular,
     fontSize: 16.5,
     lineHeight: 24,
-    color: colors.textSecondary,
     marginBottom: 28,
   },
   features: { flexDirection: 'row', gap: 10, marginBottom: 40 },
   featureCard: {
     flex: 1,
     minHeight: 86,
-    backgroundColor: colors.surface,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.border,
     paddingHorizontal: 12,
     paddingTop: 12,
     paddingBottom: 14,
@@ -348,16 +361,13 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semibold,
     fontSize: 14,
     lineHeight: 18,
-    color: colors.text,
   },
   form: { marginBottom: 32 },
   fieldSpaced: { marginTop: 18 },
   signIn: { marginTop: 14 },
   guestButton: {
     height: 50,
-    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
@@ -369,7 +379,6 @@ const styles = StyleSheet.create({
   guestButtonText: {
     fontFamily: fonts.semibold,
     fontSize: 16,
-    color: colors.primary,
   },
   links: {
     flexDirection: 'row',
@@ -379,14 +388,12 @@ const styles = StyleSheet.create({
   link: {
     fontFamily: fonts.medium,
     fontSize: 15,
-    color: colors.primary,
     textDecorationLine: 'underline',
   },
   privacy: {
     ...type.small,
     fontSize: 13,
-    color: colors.textSecondary,
     marginTop: 'auto',
   },
-  privacyLink: { color: colors.primary, textDecorationLine: 'underline' },
+  privacyLink: { textDecorationLine: 'underline' },
 });

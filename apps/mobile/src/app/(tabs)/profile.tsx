@@ -1,14 +1,23 @@
 import { useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '../../components/ayos/button';
 import { Icon } from '../../components/ayos/icon';
-import { colors, radius, type } from '../../constants/design';
+import { fonts, radius, type } from '../../constants/design';
 import { useAuth } from '../../data/auth-store';
+import { useTheme, type ColorMode } from '../../data/theme-store';
 
 export default function ProfileScreen() {
   const { user, profile, profileLoaded, isGuest, signOut } = useAuth();
+  const { colors, colorMode, isDark, setColorMode } = useTheme();
   const [signingOut, setSigningOut] = useState(false);
 
   // The route guard in _layout.tsx returns the user to sign in once this resolves.
@@ -40,46 +49,66 @@ export default function ProfileScreen() {
     },
   ];
 
+  const modeOptions: { mode: ColorMode; label: string; icon: 'sun' | 'moon' | 'smartphone' }[] = [
+    { mode: 'light', label: 'Light', icon: 'sun' },
+    { mode: 'dark', label: 'Dark', icon: 'moon' },
+    { mode: 'system', label: 'System', icon: 'smartphone' },
+  ];
+
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.title} accessibilityRole="header">
+        <Text style={[styles.title, { color: colors.text }]} accessibilityRole="header">
           Profile
         </Text>
 
         {isGuest ? (
           <View style={styles.identity}>
-            <View style={styles.avatar}>
+            <View style={[styles.avatar, { backgroundColor: colors.primarySoft }]}>
               <Icon name="user" size={26} color={colors.primary} />
             </View>
             <View style={styles.identityText}>
-              <Text style={styles.name}>Guest</Text>
-              <Text style={type.meta}>
-                You’re browsing as a guest. To create an account, sign out first.
+              <Text style={[styles.name, { color: colors.text }]}>Guest</Text>
+              <Text style={[type.meta, { color: colors.textMuted }]}>
+                You're browsing as a guest. To create an account, sign out first.
               </Text>
             </View>
           </View>
         ) : profile ? (
           <>
             <View style={styles.identity}>
-              <View style={styles.avatar}>
+              <View style={[styles.avatar, { backgroundColor: colors.primarySoft }]}>
                 {initials ? (
-                  <Text style={styles.initials}>{initials}</Text>
+                  <Text style={[styles.initials, { color: colors.primary }]}>{initials}</Text>
                 ) : (
                   <Icon name="user" size={26} color={colors.primary} />
                 )}
               </View>
               <View style={styles.identityText}>
-                <Text style={styles.name}>{name}</Text>
-                <Text style={type.meta}>Resident</Text>
+                <Text style={[styles.name, { color: colors.text }]}>{name}</Text>
+                <Text style={[type.meta, { color: colors.textMuted }]}>Resident</Text>
               </View>
             </View>
 
-            <View style={styles.card}>
+            <View
+              style={[
+                styles.card,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
               {rows.map((row, index) => (
-                <View key={row.label} style={[styles.row, index > 0 && styles.rowDivider]}>
-                  <Text style={type.meta}>{row.label}</Text>
-                  <Text style={type.bodyStrong}>{row.value || '—'}</Text>
+                <View
+                  key={row.label}
+                  style={[
+                    styles.row,
+                    index > 0 && { borderTopWidth: 1, borderTopColor: colors.divider },
+                  ]}
+                >
+                  <Text style={[type.meta, { color: colors.textMuted }]}>{row.label}</Text>
+                  <Text style={[type.bodyStrong, { color: colors.text }]}>{row.value || '—'}</Text>
                 </View>
               ))}
             </View>
@@ -87,18 +116,73 @@ export default function ProfileScreen() {
         ) : !profileLoaded ? (
           <View style={styles.loading}>
             <ActivityIndicator color={colors.primary} />
-            <Text style={type.meta}>Loading your profile…</Text>
+            <Text style={[type.meta, { color: colors.textMuted }]}>Loading your profile…</Text>
           </View>
         ) : (
           // No users/{uid} doc, or the read failed (e.g. rules not deployed).
           <View style={styles.loading}>
             <Icon name="user" size={26} color={colors.primary} />
-            <Text style={type.meta} accessibilityRole="alert">
-              We couldn’t load your profile. Sign out and sign in again. If it keeps happening,
+            <Text style={[type.meta, { color: colors.textMuted }]} accessibilityRole="alert">
+              We couldn't load your profile. Sign out and sign in again. If it keeps happening,
               contact support.
             </Text>
           </View>
         )}
+
+        {/* ── Appearance ───────────────────────────────────────── */}
+        <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>Appearance</Text>
+        <View
+          style={[
+            styles.card,
+            styles.modeCard,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          {modeOptions.map(({ mode, label, icon }, index) => {
+            const selected = colorMode === mode;
+            return (
+              <Pressable
+                key={mode}
+                accessibilityRole="radio"
+                accessibilityState={{ selected }}
+                accessibilityLabel={`${label} theme`}
+                onPress={() => setColorMode(mode)}
+                style={({ pressed }) => [
+                  styles.modeRow,
+                  index > 0 && { borderTopWidth: 1, borderTopColor: colors.divider },
+                  pressed && { backgroundColor: colors.background },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.modeIconWrap,
+                    { backgroundColor: selected ? colors.primarySoft : colors.background },
+                  ]}
+                >
+                  <Icon
+                    name={icon}
+                    size={18}
+                    color={selected ? colors.primary : colors.textMuted}
+                  />
+                </View>
+                <Text
+                  style={[
+                    styles.modeLabel,
+                    {
+                      color: selected ? colors.primary : colors.text,
+                      fontFamily: selected ? fonts.semibold : fonts.regular,
+                    },
+                  ]}
+                >
+                  {label}
+                </Text>
+                {selected && (
+                  <Icon name="check" size={18} color={colors.primary} />
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
 
         <Button
           label={signingOut ? 'Signing out…' : 'Sign out'}
@@ -114,7 +198,7 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.background },
+  safeArea: { flex: 1 },
   content: { paddingHorizontal: 20, paddingTop: 28, paddingBottom: 32 },
   title: { ...type.title, fontSize: 30, marginBottom: 24 },
   identity: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 20 },
@@ -122,22 +206,43 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  initials: { ...type.heading, color: colors.primary },
+  initials: { ...type.heading },
   identityText: { flex: 1, gap: 2 },
   name: { ...type.heading },
   card: {
-    backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.border,
     paddingHorizontal: 16,
   },
   row: { paddingVertical: 14, gap: 4 },
-  rowDivider: { borderTopWidth: 1, borderTopColor: colors.divider },
   loading: { alignItems: 'center', gap: 10, paddingVertical: 40 },
+  sectionLabel: {
+    ...type.label,
+    fontSize: 13,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    marginTop: 28,
+    marginBottom: 10,
+  },
+  modeCard: { paddingHorizontal: 0 },
+  modeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: radius.lg,
+  },
+  modeIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeLabel: { flex: 1, fontSize: 15 },
   signOut: { marginTop: 24 },
 });

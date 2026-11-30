@@ -4,7 +4,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, type IconName } from './icon';
-import { colors, fonts, shadow } from '../../constants/design';
+import { fonts, shadow } from '../../constants/design';
+import { useTheme } from '../../data/theme-store';
 
 const tabs: Record<string, { label: string; icon: IconName }> = {
   map: { label: 'Map', icon: 'map' },
@@ -18,6 +19,7 @@ export const TAB_BAR_HEIGHT = 78;
 /** Bottom tab bar with a raised "new report" button in the middle. */
 export function TabBar({ state, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   const routes = state.routes.filter((route) => route.name in tabs);
   const middle = Math.ceil(routes.length / 2);
 
@@ -47,7 +49,14 @@ export function TabBar({ state, navigateToTab }: BottomTabBarProps) {
 
   return (
     <View
-      style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 10) }]}
+      style={[
+        styles.bar,
+        {
+          paddingBottom: Math.max(insets.bottom, 10),
+          backgroundColor: colors.surface,
+          borderTopColor: colors.borderStrong,
+        },
+      ]}
       accessibilityRole="tablist"
     >
       {routes.slice(0, middle).map(renderTab)}
@@ -56,7 +65,13 @@ export function TabBar({ state, navigateToTab }: BottomTabBarProps) {
           accessibilityRole="button"
           accessibilityLabel="New report"
           onPress={() => router.push('/create-report')}
-          style={({ pressed }) => [styles.fab, pressed && styles.fabPressed]}
+          style={({ pressed }) => [
+            styles.fab,
+            {
+              backgroundColor: pressed ? colors.primaryPressed : colors.primary,
+              borderColor: colors.surface,
+            },
+          ]}
         >
           <Icon name="plus" size={30} color={colors.onPrimary} />
         </Pressable>
@@ -72,9 +87,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     minHeight: TAB_BAR_HEIGHT,
     paddingTop: 10,
-    backgroundColor: colors.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderStrong,
   },
   tab: { flex: 1, alignItems: 'center', gap: 4 },
   label: { fontFamily: fonts.medium, fontSize: 12.5 },
@@ -87,13 +100,9 @@ const styles = StyleSheet.create({
     marginBottom: 4,
     borderRadius: 31,
     borderWidth: 4,
-    borderColor: colors.surface,
-    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     ...shadow.raised,
-    shadowColor: colors.primary,
     shadowOpacity: 0.3,
   },
-  fabPressed: { backgroundColor: colors.primaryPressed },
 });
