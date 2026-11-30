@@ -13,7 +13,7 @@ export type TipDoc = {
   body: string;
 };
 
-/** Calls back with every tip. Tips are edited in the Firebase console (FR-21 has no screen yet). */
+/** Calls back with every tip. LGU admins edit them on the web dashboard's Safety tips page (FR-21). */
 export function watchTips(
   onChange: (tips: TipDoc[]) => void,
   onError: (error: Error) => void,
