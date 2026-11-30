@@ -20,13 +20,15 @@
 		"seed": "node scripts/seed.mjs"
 	},
 	"dependencies": {
-		"firebase": "^13.4.0"
+		"firebase": "^13.4.0",
+		"leaflet": "1.9.4"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/kit": "^3.0.0",
 		"@sveltejs/vite-plugin-svelte": "^7.2.0",
+		"@types/leaflet": "1.9.12",
 		"@types/node": "^24",
 		"eslint": "^10.4.1",
 		"eslint-config-prettier": "^10.1.8",
