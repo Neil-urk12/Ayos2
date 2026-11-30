@@ -1,8 +1,23 @@
 <script lang="ts">
 	import LocationRadiusCard from '#lib/components/LocationRadiusCard.svelte';
 	import { duplicates } from '#lib/state/duplicates.svelte.ts';
+	import { photos } from '#lib/state/photos.svelte.ts';
 
 	const item = $derived(duplicates.current);
+
+	// Strings, so the effect only reruns when the reports shown change, not on every snapshot.
+	const newKey = $derived(item ? item.newReport.code : '');
+	const groupKey = $derived(item ? item.existingGroup.memberIds.join(',') : '');
+	const newIds = $derived(newKey ? [newKey] : []);
+	const groupIds = $derived(groupKey ? groupKey.split(',') : []);
+	$effect(() => photos.watch([newKey, ...groupKey.split(',')].filter(Boolean)));
+	const newPhotos = $derived(photos.forReports(newIds));
+	const groupPhotos = $derived(photos.forReports(groupIds));
+	const groupPhoto = $derived(
+		groupPhotos && groupPhotos.length > 0
+			? groupPhotos[duplicates.activePhotoIndex % groupPhotos.length]
+			: undefined
+	);
 	const distancePct = $derived(
 		item
 			? Math.min(100, Math.round((item.metrics.distanceMeters / item.metrics.maxRadiusMeters) * 100))
@@ -47,8 +62,18 @@
 			<!-- New report card -->
 			<article class="report-card">
 				<div class="photo-box">
+					{#if newPhotos && newPhotos.length > 0}
+						<img
+							class="photo-img"
+							src={newPhotos[0].src}
+							alt="Photo from new report {item.newReport.code}"
+						/>
+					{:else}
+						<span class="photo-placeholder">
+							{newPhotos === null ? 'Loading photo…' : 'No photo attached'}
+						</span>
+					{/if}
 					<span class="pill-tag">New report · {item.newReport.code}</span>
-					<span class="photo-placeholder">{item.newReport.photoLabel}</span>
 				</div>
 				<div class="card-body">
 					<h3>{item.newReport.quote}</h3>
@@ -63,17 +88,25 @@
 					<span class="pill-tag">
 						Existing group · {item.existingGroup.code} · {item.existingGroup.reportCount} reports
 					</span>
-					<span class="photo-placeholder">
-						{item.existingGroup.photos[duplicates.activePhotoIndex]}
-					</span>
-					<button
-						type="button"
-						class="photo-counter-btn"
-						onclick={() => duplicates.nextPhoto()}
-						title="Cycle group photos"
-					>
-						{duplicates.activePhotoIndex + 1} / {item.existingGroup.photos.length} photos
-					</button>
+					{#if groupPhoto && groupPhotos}
+						<img
+							class="photo-img"
+							src={groupPhoto.src}
+							alt="Photo from report {groupPhoto.reportId} in group {item.existingGroup.code}"
+						/>
+						<button
+							type="button"
+							class="photo-counter-btn"
+							onclick={() => duplicates.nextPhoto()}
+							title="Cycle group photos"
+						>
+							{(duplicates.activePhotoIndex % groupPhotos.length) + 1} / {groupPhotos.length} photos
+						</button>
+					{:else}
+						<span class="photo-placeholder">
+							{groupPhotos === null ? 'Loading photos…' : 'No photos attached'}
+						</span>
+					{/if}
 				</div>
 				<div class="card-body">
 					<h3>{item.existingGroup.title}</h3>
@@ -280,6 +313,14 @@
 		padding: 12px;
 	}
 
+	.photo-img {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+
 	.photo-placeholder {
 		font-size: 0.78rem;
 		color: #57534e;
@@ -287,6 +328,7 @@
 
 	.pill-tag {
 		position: absolute;
+		z-index: 1;
 		top: 12px;
 		left: 12px;
 		background: #1e293b;
@@ -299,6 +341,7 @@
 
 	.photo-counter-btn {
 		position: absolute;
+		z-index: 1;
 		bottom: 10px;
 		right: 10px;
 		background: rgba(255, 255, 255, 0.92);
