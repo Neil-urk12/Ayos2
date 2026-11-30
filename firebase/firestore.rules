@@ -161,19 +161,22 @@ service cloud.firestore {
         // Joining: bump reportCount by exactly 1 in the same batch that creates your
         // supporters/{uid} doc, so each person counts once. Not on a merged report: its
         // group's reportCount wouldn't include the join. Not on a resolved one either: the
-        // staff queue hides it, so a recurrence has to be filed as a new report.
+        // staff queue hides it, so a recurrence has to be filed as a new report. Nor on one
+        // staff removed as invalid.
         || (isResident()
           && !('mergedInto' in resource.data)
-          && resource.data.status != 'resolved'
+          && !(resource.data.status in ['resolved', 'removed'])
           && changedOnly(['reportCount'])
           && request.resource.data.reportCount == resource.data.reportCount + 1
           && !exists(supporterPath(reportId))
           && existsAfter(supporterPath(reportId)))
         // "Is it still there?" (FR-11): +1 on one counter in the same batch that creates the
         // resident's confirmations/{uid} doc with the matching answer, so each person counts
-        // once per issue group. Only on a group's lead, not a report merged into it.
+        // once per issue group. Only on a group's lead, not a report merged into it, and not
+        // on one staff removed as invalid.
         || (isResident()
           && !('mergedInto' in resource.data)
+          && resource.data.status != 'removed'
           && !exists(confirmationPath(reportId))
           && existsAfter(confirmationPath(reportId))
           && changedOnly([confirmationCountField(getAfter(confirmationPath(reportId)).data.value)])
