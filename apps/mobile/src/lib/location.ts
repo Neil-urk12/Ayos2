@@ -11,6 +11,11 @@ import { draftLocation } from '../data/reports';
 
 /** Centre of the neighbourhood map drawing (Lahug, Cebu City). The map spans 3 km each way. */
 export const MAP_CENTER = { latitude: 10.333, longitude: 123.896 };
+/** The default area shown when location is off (spec: "centered on a default area"). */
+export const DEFAULT_AREA_NAME = 'Lahug, Cebu City';
+
+/** Accuracy saved for a spot the user pinned on the map instead of a GPS fix. */
+export const PINNED_ACCURACY = 0;
 const MAP_SPAN_METRES = 3000;
 const METRES_PER_DEGREE_LAT = 111_320;
 
@@ -87,24 +92,85 @@ export class LocationDeniedError extends Error {
   }
 }
 
-/** Asks for permission, then reads the GPS and looks up the street and area. */
-export async function getCurrentPlace(): Promise<Place> {
+/**
+ * Asks for location permission (the system prompt) and tells the map to start following the
+ * user when it's granted. True when granted.
+ */
+export async function requestLocationPermission(): Promise<boolean> {
   const { granted } = await Location.requestForegroundPermissionsAsync();
-  if (!granted) throw new LocationDeniedError();
-  permissionListeners.forEach((listener) => listener());
-  const { coords } = await Location.getCurrentPositionAsync({
-    accuracy: Location.Accuracy.High,
-  });
-  const position = { latitude: coords.latitude, longitude: coords.longitude };
+  if (granted) permissionListeners.forEach((listener) => listener());
+  return granted;
+}
+
+/** A Place for `position`: street and area looked up, map spot and geohash worked out. */
+export async function placeAt(position: LatLng, accuracy: number): Promise<Place> {
   const { street, area } = await describe(position);
   return {
-    ...position,
-    accuracy: Math.max(1, Math.round(coords.accuracy ?? 0)),
+    latitude: position.latitude,
+    longitude: position.longitude,
+    accuracy,
     street,
     area,
     map: toMapPosition(position),
     geohash: geohashForLocation([position.latitude, position.longitude]),
   };
+}
+
+/** Asks for permission, then reads the GPS and looks up the street and area. */
+export async function getCurrentPlace(): Promise<Place> {
+  if (!(await requestLocationPermission())) throw new LocationDeniedError();
+  const { coords } = await Location.getCurrentPositionAsync({
+    accuracy: Location.Accuracy.High,
+  });
+  return placeAt(
+    { latitude: coords.latitude, longitude: coords.longitude },
+    Math.max(1, Math.round(coords.accuracy ?? 0)),
+  );
+}
+
+export type PermissionStatus = 'checking' | 'undetermined' | 'granted' | 'denied';
+
+/**
+ * Location permission for the map's first-open prompt. `canAskAgain` is false once the user
+ * has said no for good; then only the phone's Settings can turn it back on.
+ */
+export function useLocationPermission() {
+  const [status, setStatus] = useState<PermissionStatus>('checking');
+  const [canAskAgain, setCanAskAgain] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    Location.getForegroundPermissionsAsync()
+      .then((result) => {
+        if (cancelled) return;
+        setCanAskAgain(result.canAskAgain);
+        setStatus(result.granted ? 'granted' : result.status === 'undetermined' ? 'undetermined' : 'denied');
+      })
+      .catch(() => !cancelled && setStatus('denied'));
+    // Granted elsewhere (New report asks too): stop showing the prompt here.
+    const listener = () => setStatus('granted');
+    permissionListeners.add(listener);
+    return () => {
+      cancelled = true;
+      permissionListeners.delete(listener);
+    };
+  }, []);
+
+  const request = useCallback(async () => {
+    try {
+      if (await requestLocationPermission()) return setStatus('granted');
+      const result = await Location.getForegroundPermissionsAsync();
+      setCanAskAgain(result.canAskAgain);
+    } catch (error) {
+      console.warn('[location] Could not ask for permission:', error);
+    }
+    setStatus('denied');
+  }, []);
+
+  /** "Not now": treated like a refusal for this session, without the system prompt. */
+  const decline = useCallback(() => setStatus('denied'), []);
+
+  return { status, canAskAgain, request, decline };
 }
 
 export type PlaceState =
