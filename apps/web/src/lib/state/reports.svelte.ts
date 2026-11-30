@@ -78,6 +78,8 @@ export interface ReportDoc {
 	recurrenceOf?: string;
 	/** Photo similarity (0–1) to each nearby group, keyed by group id, from on_report_created. */
 	imageScores?: Record<string, number>;
+	/** How on_report_created's photo check went; 'checked' once staff looked at it by eye. */
+	imageAnalysis?: ImageAnalysis;
 }
 
 /** Metres covered by the full width/height of the mobile app's neighbourhood map. */
@@ -110,6 +112,37 @@ export function reportDistance(
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
+export interface ImageAnalysis {
+	status: 'pending' | 'done' | 'failed' | 'checked';
+	error?: string;
+	updatedAt?: Date;
+	checkedBy?: string;
+}
+
+/**
+ * A check still 'pending' after this long timed out (the function's timeout is 120 s).
+ * Must match ANALYSIS_TIMEOUT_SEC in functions/main.py.
+ */
+export const ANALYSIS_TIMEOUT_MS = 5 * 60 * 1000;
+
+/**
+ * Why staff should look at this report's photos themselves, or null. The photo check failed,
+ * or timed out; duplicate suggestions for it then rest on distance and time alone.
+ */
+export function manualCheckReason(d: ReportDoc, now = Date.now()): string | null {
+	const analysis = d.imageAnalysis;
+	if (!analysis) return null;
+	if (analysis.status === 'failed') return analysis.error || 'Photo analysis failed';
+	if (
+		analysis.status === 'pending' &&
+		analysis.updatedAt &&
+		now - analysis.updatedAt.getTime() > ANALYSIS_TIMEOUT_MS
+	) {
+		return 'Photo analysis timed out';
+	}
+	return null;
+}
+
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** "Nov 15", matching the mobile app. */
@@ -135,7 +168,10 @@ const toDate = (value: unknown): Date | undefined =>
 
 function toReportDoc(id: string, data: DocumentData): ReportDoc {
 	return {
-		...(data as Omit<ReportDoc, 'id' | 'createdAt' | 'verifiedAtTs' | 'resolvedAtTs'>),
+		...(data as Omit<
+			ReportDoc,
+			'id' | 'createdAt' | 'verifiedAtTs' | 'resolvedAtTs' | 'imageAnalysis'
+		>),
 		id,
 		reportCount: data.reportCount ?? 1,
 		map: data.map ?? { x: 0.5, y: 0.5 },
@@ -148,7 +184,13 @@ function toReportDoc(id: string, data: DocumentData): ReportDoc {
 				: undefined,
 		createdAt: toDate(data.createdAt) ?? new Date(),
 		verifiedAtTs: toDate(data.verifiedAtTs),
-		resolvedAtTs: toDate(data.resolvedAtTs)
+		resolvedAtTs: toDate(data.resolvedAtTs),
+		imageAnalysis: data.imageAnalysis
+			? {
+					...(data.imageAnalysis as Omit<ImageAnalysis, 'updatedAt'>),
+					updatedAt: toDate(data.imageAnalysis.updatedAt)
+				}
+			: undefined
 	};
 }
 
@@ -157,10 +199,13 @@ class ReportsState {
 	docs = $state<ReportDoc[]>([]);
 	loaded = $state(false);
 	error = $state<string | null>(null);
+	/** Ticks every minute, so time-based flags (a timed-out photo check) update on their own. */
+	now = $state(Date.now());
 
 	/** Starts listening; returns a function that stops. Call once signed in as staff. */
 	start() {
-		return onSnapshot(
+		const tick = setInterval(() => (this.now = Date.now()), 60_000);
+		const unsubscribe = onSnapshot(
 			collection(db, 'reports'),
 			(snap) => {
 				this.docs = snap.docs.map((d) =>
@@ -174,6 +219,10 @@ class ReportsState {
 				this.error = 'Couldn’t load reports. Check your connection and staff access.';
 			}
 		);
+		return () => {
+			clearInterval(tick);
+			unsubscribe();
+		};
 	}
 
 	stop() {

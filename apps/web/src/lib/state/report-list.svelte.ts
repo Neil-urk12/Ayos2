@@ -2,6 +2,7 @@ import {
 	categoryLabels,
 	DAY_MS,
 	formatDayTime,
+	manualCheckReason,
 	reports,
 	statusLabels,
 	type ReportDoc
@@ -26,6 +27,8 @@ export interface CitizenReport {
 	ageDays: number;
 	gpsAccuracy: string;
 	residentFlag?: string;
+	/** Set when the photo check failed or timed out (see manualCheckReason). */
+	manualCheck: string | null;
 	groupCode: string | null;
 	matchScore: string;
 	status: ReportStatus;
@@ -45,6 +48,7 @@ function toCitizenReport(d: ReportDoc, leads: Set<string>, now: number): Citizen
 		ageDays: Math.max(0, Math.floor((now - d.createdAt.getTime()) / DAY_MS)),
 		gpsAccuracy: d.accuracy === undefined ? '—' : `±${Math.round(d.accuracy)} m`,
 		residentFlag: d.danger ? 'Danger to people' : undefined,
+		manualCheck: manualCheckReason(d, now),
 		groupCode: d.mergedInto ?? (leads.has(d.id) ? d.id : null),
 		matchScore: d.mergedInto ? (d.mergeScore ?? '—') : 'First report',
 		status:
@@ -69,7 +73,7 @@ export function csvCell(value: string) {
 class ReportListState {
 	/** Every report from the live Firestore store, newest first. */
 	items = $derived.by(() => {
-		const now = Date.now();
+		const now = reports.now;
 		const leads = new Set(reports.docs.flatMap((d) => (d.mergedInto ? [d.mergedInto] : [])));
 		return [...reports.docs]
 			.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())

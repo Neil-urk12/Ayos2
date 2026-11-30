@@ -3,7 +3,8 @@
 - on_report_created (FR-15): when a new report's first photo is saved, embeds it with a
   pretrained MobileNetV2, compares it with nearby open issue groups, and saves the photo
   similarity to each one as imageScores on the report. The staff dashboard combines it with
-  distance and time gap to decide what to suggest.
+  distance and time gap to decide what to suggest. imageAnalysis.status on the report says
+  how it went (pending, done, failed); a failed or stuck check shows staff "Needs manual check".
 - recalculate_priority* (FR-18): keeps priorityScore (0–100) on each issue group's lead
   report up to date when the group, the weights or the day changes.
 - notify_reporters (FR-12, FR-20): sends status-change and LGU-update notifications to
@@ -41,6 +42,10 @@ PHOTOS = "photos"
 SUPPORTERS = "supporters"
 USERS = "users"
 EMBEDDINGS = "embeddings"
+
+# The dashboard treats an analysis still 'pending' after this long as timed out; keep it above
+# on_report_created's timeout. Must match ANALYSIS_TIMEOUT_MS in apps/web reports.svelte.ts.
+ANALYSIS_TIMEOUT_SEC = 300
 
 # Changes to these on a report can change its group's priority score.
 PRIORITY_FIELDS = ("severity", "reportCount", "status", "danger", "mergedInto", "createdAt")
@@ -98,6 +103,11 @@ def on_report_created(event: firestore_fn.Event[firestore_fn.DocumentSnapshot | 
     if event.params["photoId"] != f"{report.get('reporterId')}_0":
         return
 
+    report_ref = db.collection(REPORTS).document(report_id)
+    # Written first, so a run that crashes or times out is left 'pending' and the dashboard
+    # flags it once ANALYSIS_TIMEOUT_SEC has passed.
+    report_ref.update({"imageAnalysis": _analysis("pending")})
+
     vector: list[float] | None = None
     try:
         vector = embedding.embed(embedding.decode_data_uri(event.data.get("data"))).tolist()
@@ -108,41 +118,60 @@ def on_report_created(event: firestore_fn.Event[firestore_fn.DocumentSnapshot | 
                 "createdAt": firestore.SERVER_TIMESTAMP,
             }
         )
-    except Exception:  # Bad image or missing model: fall back to distance + time only.
+    except Exception:  # Bad image or missing model: the report stays, staff check it by eye.
         log.exception("Could not embed the photo for %s", report_id)
+        report_ref.update({"imageAnalysis": _analysis("failed", "Couldn't analyse the photo")})
+        return
 
-    settings = _settings().duplicates
-    # Only reports inside the time window can match, so don't read older ones. The extra day
-    # covers the dashboard's gap rounding down; the dashboard applies the exact window.
-    oldest = report["createdAt"] - timedelta(days=settings.window_days + 1)
-    candidates = [
-        (snap.id, snap.to_dict())
-        for snap in db.collection(REPORTS)
-        .where(filter=FieldFilter("category", "==", report.get("category")))
-        .where(filter=FieldFilter("createdAt", ">=", oldest))
-        # Only what's read below; skips the thumbnails (up to 60 KB each).
-        .select(["location", "map", "mergedInto", "status"])
-        .stream()
-    ]
-    nearby_ids = [
-        gid
-        for gid, group in candidates
-        if gid != report_id
-        and not group.get("mergedInto")
-        # Staff removed it as invalid, so it's no longer an issue group to match.
-        and group.get("status") != "removed"
-        and scoring.report_distance(report, group) <= settings.radius_meters
-    ]
-    group_vectors = _group_embeddings(nearby_ids) if vector and nearby_ids else {}
-    # Every compared group, not just matches, so a low score can rule a match out too.
-    scores = {
-        gid: round(max(embedding.similarity(vector, v) for v in vectors), 4)
-        for gid, vectors in group_vectors.items()
-        if vectors
-    }
+    try:
+        settings = _settings().duplicates
+        # Only reports inside the time window can match, so don't read older ones. The extra day
+        # covers the dashboard's gap rounding down; the dashboard applies the exact window.
+        oldest = report["createdAt"] - timedelta(days=settings.window_days + 1)
+        candidates = [
+            (snap.id, snap.to_dict())
+            for snap in db.collection(REPORTS)
+            .where(filter=FieldFilter("category", "==", report.get("category")))
+            .where(filter=FieldFilter("createdAt", ">=", oldest))
+            # Only what's read below; skips the thumbnails (up to 60 KB each).
+            .select(["location", "map", "mergedInto", "status"])
+            .stream()
+        ]
+        nearby_ids = [
+            gid
+            for gid, group in candidates
+            if gid != report_id
+            and not group.get("mergedInto")
+            # Staff removed it as invalid, so it's no longer an issue group to match.
+            and group.get("status") != "removed"
+            and scoring.report_distance(report, group) <= settings.radius_meters
+        ]
+        group_vectors = _group_embeddings(nearby_ids) if nearby_ids else {}
+        # Every compared group, not just matches, so a low score can rule a match out too.
+        scores = {
+            gid: round(max(embedding.similarity(vector, v) for v in vectors), 4)
+            for gid, vectors in group_vectors.items()
+            if vectors
+        }
+    except Exception:
+        log.exception("Could not compare %s with nearby groups", report_id)
+        report_ref.update(
+            {"imageAnalysis": _analysis("failed", "Couldn't compare with nearby reports")}
+        )
+        return
+    update: dict[str, Any] = {"imageAnalysis": _analysis("done")}
     if scores:
-        db.collection(REPORTS).document(report_id).update({"imageScores": scores})
+        update["imageScores"] = scores
+    report_ref.update(update)
     log.info("Compared %s with %d nearby groups", report_id, len(scores))
+
+
+def _analysis(status: str, error: str | None = None) -> dict[str, Any]:
+    """reports/{id}.imageAnalysis: how the photo check went, for the staff dashboard."""
+    value: dict[str, Any] = {"status": status, "updatedAt": firestore.SERVER_TIMESTAMP}
+    if error:
+        value["error"] = error
+    return value
 
 
 # ---------------------------------------------------------------------------------------------

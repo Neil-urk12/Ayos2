@@ -162,11 +162,17 @@
 				<div class="track">
 					<div class="fill" style="width: {(item.metrics.imageSimilarity ?? 0) * 100}%;"></div>
 				</div>
-				<p class="metric-hint">
-					{item.metrics.imageSimilarity === null
-						? 'Not compared: no photo score for this pair yet'
-						: 'Photo embeddings compared by cosine similarity'}
-				</p>
+				{#if item.metrics.imageSimilarity === null && item.metrics.manualCheck}
+					<p class="metric-hint manual-hint" role="alert">
+						Needs manual check: {item.metrics.manualCheck}. Compare the photos yourself.
+					</p>
+				{:else}
+					<p class="metric-hint">
+						{item.metrics.imageSimilarity === null
+							? 'Not compared: no photo score for this pair yet'
+							: 'Photo embeddings compared by cosine similarity'}
+					</p>
+				{/if}
 			</div>
 
 			<div class="metric-block">
@@ -508,6 +514,11 @@
 		font-size: 0.7rem;
 		line-height: 1.35;
 		color: #94a3b8;
+	}
+
+	.metric-hint.manual-hint {
+		color: #92400e;
+		font-weight: 600;
 	}
 
 	.score-footer {
