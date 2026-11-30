@@ -162,9 +162,23 @@ function errorText(error: unknown) {
 	return error instanceof Error ? error.message : String(error);
 }
 
+/** Queue status filter: 'OPEN' (the default) is every group still being worked on. */
+export type StatusFilter = 'OPEN' | 'ALL' | IssueStatus;
+
+export const statusFilterOptions: { value: StatusFilter; label: string }[] = [
+	{ value: 'OPEN', label: 'All open' },
+	{ value: 'Received', label: 'Received' },
+	{ value: 'Verified', label: 'Verified' },
+	{ value: 'In progress', label: 'In progress' },
+	{ value: 'Resolved', label: 'Resolved' },
+	{ value: 'Removed', label: 'Removed' },
+	{ value: 'ALL', label: 'All statuses' }
+];
+
 class QueueState {
 	selectedCategory = $state<string>('ALL');
 	selectedBarangay = $state<string>('ALL');
+	selectedStatus = $state<StatusFilter>('OPEN');
 	selectedIssueId = $state<string | null>(null);
 	feedback = $state<string | null>(null);
 	/** The issue whose "Remove report" confirmation is open, if any. */
@@ -181,15 +195,20 @@ class QueueState {
 	categories = $derived(Array.from(new Set(this.items.map((i) => i.category))).sort());
 	barangays = $derived(Array.from(new Set(this.items.map((i) => i.barangay))).sort());
 
-	/** Open groups (not resolved or removed) matching the filters, highest score first. */
+	/** Groups matching the filters (by default the open ones), highest score first. */
 	filteredItems = $derived(
 		this.items
 			.filter((item) => {
-				const open = item.status !== 'Resolved' && item.status !== 'Removed';
+				const status = this.selectedStatus;
+				const matchStatus =
+					status === 'ALL' ||
+					(status === 'OPEN'
+						? item.status !== 'Resolved' && item.status !== 'Removed'
+						: item.status === status);
 				const matchCat = this.selectedCategory === 'ALL' || item.category === this.selectedCategory;
 				const matchBrgy =
 					this.selectedBarangay === 'ALL' || item.barangay === this.selectedBarangay;
-				return open && matchCat && matchBrgy;
+				return matchStatus && matchCat && matchBrgy;
 			})
 			.sort((a, b) => b.score - a.score)
 	);
