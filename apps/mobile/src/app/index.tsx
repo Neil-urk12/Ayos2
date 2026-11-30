@@ -69,7 +69,7 @@ function SignInScreen({
   );
   const [busy, setBusy] = useState<'signIn' | 'guest' | 'reset' | null>(null);
   const passwordRef = useRef<TextInputInstance>(null);
-  const { signIn, signInAsGuest, resetPassword } = useAuth();
+  const { signIn, signInAsGuest, resetPassword, accessNotice, clearAccessNotice } = useAuth();
   const { colors } = useTheme();
 
   // On success the route guard in _layout.tsx moves the user to the map.
@@ -81,6 +81,7 @@ function SignInScreen({
     };
     setErrors(next);
     setMessage(null);
+    clearAccessNotice();
     if (next.email || next.password) return;
 
     setBusy('signIn');
@@ -234,7 +235,11 @@ function SignInScreen({
               containerStyle={styles.fieldSpaced}
             />
 
-            {message ? <FormMessage tone={message.tone} text={message.text} /> : null}
+            {message ? (
+              <FormMessage tone={message.tone} text={message.text} />
+            ) : accessNotice ? (
+              <FormMessage tone="error" text={accessNotice} />
+            ) : null}
 
             <Button
               label={busy === 'signIn' ? 'Signing in…' : 'Sign in'}
