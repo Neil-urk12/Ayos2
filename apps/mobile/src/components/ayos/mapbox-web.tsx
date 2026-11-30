@@ -46,6 +46,8 @@ type Props = {
   pin?: LatLng | null;
   bottomInset?: number;
   onMarkerPress?: (id: string) => void;
+  /** Called with the map's centre when it loads and each time it stops moving (pin picker). */
+  onCenterChange?: (center: LatLng) => void;
 };
 
 export function MapboxWeb({
@@ -58,6 +60,7 @@ export function MapboxWeb({
   pin = null,
   bottomInset = 0,
   onMarkerPress,
+  onCenterChange,
 }: Props) {
   const webRef = useRef<WebViewHandle>(null);
   const loaded = useRef(false);
@@ -75,12 +78,19 @@ export function MapboxWeb({
 
   const onMessage = (event: WebViewMessageEvent) => {
     try {
-      const msg = JSON.parse(event.nativeEvent.data) as { type: string; id?: string };
+      const msg = JSON.parse(event.nativeEvent.data) as {
+        type: string;
+        id?: string;
+        lat?: number;
+        lng?: number;
+      };
       if (msg.type === 'ready') {
         loaded.current = true;
         push();
       } else if (msg.type === 'open' && msg.id) {
         onMarkerPress?.(msg.id);
+      } else if (msg.type === 'center' && msg.lat !== undefined && msg.lng !== undefined) {
+        onCenterChange?.({ latitude: msg.lat, longitude: msg.lng });
       }
     } catch {
       // Ignore anything that isn't ours.
@@ -186,7 +196,9 @@ function buildHtml(center: LatLng, zoom: number, interactive: boolean) {
     if (ctrl) ctrl.style.bottom = (s.bottomInset || 0) + 'px';
     if (ctrr) ctrr.style.bottom = (s.bottomInset || 0) + 'px';
   };
-  map.on('load', function(){ post({ type: 'ready' }); });
+  var postCenter = function(){ var c = map.getCenter(); post({ type: 'center', lat: c.lat, lng: c.lng }); };
+  map.on('load', function(){ post({ type: 'ready' }); postCenter(); });
+  map.on('moveend', postCenter);
   map.on('error', function(e){ post({ type: 'error', message: String(e && e.error && e.error.message) }); });
 })();
 </script></body></html>`;

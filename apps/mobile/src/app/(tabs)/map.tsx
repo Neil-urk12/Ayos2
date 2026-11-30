@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Button } from '../../components/ayos/button';
 import { Icon } from '../../components/ayos/icon';
 import { ReportMap } from '../../components/ayos/report-map';
 import { categoryIcons } from '../../components/ayos/report-map-shared';
@@ -18,6 +19,7 @@ import {
 } from '../../data/reports';
 import { useReports } from '../../data/reports-store';
 import { useTheme } from '../../data/theme-store';
+import { DEFAULT_AREA_NAME, useLocationPermission } from '../../lib/location';
 
 type Filter = 'all' | Category;
 
@@ -32,7 +34,23 @@ export default function MapScreen() {
   const [sheetHeight, setSheetHeight] = useState(0);
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
-  const [expanded, setExpanded] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
+  // First open (spec): ask for location and say why. If it's refused, show the list around
+  // the default area instead, opened until the user collapses it.
+  const permission = useLocationPermission();
+  const [collapsedByUser, setCollapsedByUser] = useState(false);
+  const locationOff = permission.status === 'denied';
+  const expanded = listOpen || (locationOff && !collapsedByUser);
+  const toggleList = () => {
+    if (expanded) {
+      setListOpen(false);
+      setCollapsedByUser(true);
+    } else {
+      setListOpen(true);
+    }
+  };
+  const turnOnLocation = () =>
+    permission.canAskAgain ? permission.request() : Linking.openSettings().catch(() => undefined);
   // The marker whose preview card is showing.
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -163,6 +181,30 @@ export default function MapScreen() {
         </View>
       ) : null}
 
+      {permission.status === 'undetermined' ? (
+        <View style={styles.promptBackdrop}>
+          <View
+            style={[styles.prompt, { backgroundColor: colors.surface }]}
+            accessibilityRole="alert"
+            accessibilityLabel="Allow location"
+          >
+            <View style={[styles.promptIcon, { backgroundColor: colors.primarySoft }]}>
+              <Icon name="pin" size={26} color={colors.primary} />
+            </View>
+            <Text style={[styles.promptTitle, { color: colors.text }]}>Allow location?</Text>
+            <Text style={[styles.promptBody, { color: colors.textSecondary }]}>
+              Ayos uses your location to show road problems near you, sorted by distance, and to
+              mark where a problem is when you report it. It isn&apos;t shared with other residents.
+            </Text>
+            <Button label="Allow location" onPress={permission.request} />
+            <Button label="Not now" variant="secondary" onPress={permission.decline} />
+            <Text style={[styles.promptNote, { color: colors.textMuted }]}>
+              Without it, you&apos;ll see reports around {DEFAULT_AREA_NAME}.
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
       <View
         style={[styles.sheet, expanded && styles.sheetExpanded, { backgroundColor: colors.surface }]}
         onLayout={(event) => setSheetHeight(event.nativeEvent.layout.height)}
@@ -170,7 +212,7 @@ export default function MapScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={expanded ? 'Collapse list' : 'Expand list'}
-          onPress={() => setExpanded((value) => !value)}
+          onPress={toggleList}
           style={styles.handleArea}
           hitSlop={8}
         >
@@ -185,6 +227,21 @@ export default function MapScreen() {
             Within {formatDistance(radiusLimit)}
           </Text>
         </View>
+
+        {locationOff ? (
+          <View
+            style={[styles.offNote, { backgroundColor: colors.background }]}
+            accessibilityRole="alert"
+          >
+            <Icon name="pin" size={18} color={colors.textSecondary} />
+            <Text style={[styles.offText, { color: colors.textSecondary }]}>
+              Location is off. Showing reports around {DEFAULT_AREA_NAME}.
+            </Text>
+            <Pressable accessibilityRole="button" onPress={turnOnLocation} hitSlop={8}>
+              <Text style={[styles.offAction, { color: colors.primary }]}>Turn on</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         <ScrollView
           scrollEnabled={expanded}
@@ -276,6 +333,40 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...shadow.card,
   },
+  promptBackdrop: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 10,
+    justifyContent: 'center',
+    padding: 20,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+  },
+  prompt: {
+    gap: 12,
+    padding: 20,
+    borderRadius: radius.xl,
+    ...shadow.raised,
+  },
+  promptIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+  },
+  promptTitle: { ...type.heading, textAlign: 'center' },
+  promptBody: { ...type.body, textAlign: 'center' },
+  promptNote: { ...type.small, textAlign: 'center' },
+  offNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    borderRadius: radius.md,
+    marginBottom: 12,
+  },
+  offText: { ...type.meta, flex: 1 },
+  offAction: { fontFamily: fonts.semibold, fontSize: 14 },
   sheet: {
     position: 'absolute',
     left: 0,
