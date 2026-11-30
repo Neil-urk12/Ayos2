@@ -19,6 +19,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '../components/ayos/button';
+import { FormMessage } from '../components/ayos/form-message';
 import { Icon } from '../components/ayos/icon';
 import { PlacePreview } from '../components/ayos/place-preview';
 import { HeaderNote, ScreenHeader } from '../components/ayos/screen-header';
@@ -34,6 +35,7 @@ import {
 import { useAuth } from '../data/auth-store';
 import { useReports } from '../data/reports-store';
 import { useCurrentPlace } from '../lib/location';
+import { isOnline, NO_CONNECTION_MESSAGE } from '../lib/network';
 
 const MAX_PHOTOS = 3;
 
@@ -84,6 +86,8 @@ export default function CreateReportScreen() {
   const place = placeState.status === 'ready' ? placeState.place : null;
 
   const canSend = photos.length > 0 && category !== null && place !== null;
+  const [checking, setChecking] = useState(false);
+  const [offline, setOffline] = useState(false);
 
   // firebase/firestore.rules refuses report writes from guests, so say so up front.
   if (isGuest) {
@@ -137,8 +141,17 @@ export default function CreateReportScreen() {
     ]);
   };
 
-  const send = () => {
-    if (!category || !place) return;
+  const send = async () => {
+    if (!category || !place || checking) return;
+    setOffline(false);
+    // Offline, keep everything on the form and say so instead of saving (spec: "No connection").
+    setChecking(true);
+    const online = await isOnline();
+    setChecking(false);
+    if (!online) {
+      setOffline(true);
+      return;
+    }
     const draft: ReportDraft = {
       category,
       description,
@@ -350,7 +363,12 @@ export default function CreateReportScreen() {
         </ScrollView>
 
         <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-          <Button label="Send report" onPress={send} disabled={!canSend} />
+          {offline ? <FormMessage tone="error" text={NO_CONNECTION_MESSAGE} /> : null}
+          <Button
+            label={checking ? 'Checking connection…' : 'Send report'}
+            onPress={send}
+            disabled={!canSend || checking}
+          />
         </View>
       </KeyboardAvoidingView>
     </View>
@@ -504,6 +522,7 @@ const styles = StyleSheet.create({
   dangerTitle: { fontFamily: fonts.semibold, fontSize: 16, color: colors.text },
   dangerMeta: { ...type.meta, fontSize: 14, color: colors.textSecondary },
   footer: {
+    gap: 10,
     paddingHorizontal: 16,
     paddingTop: 12,
     backgroundColor: colors.surface,

@@ -13,7 +13,13 @@ import {
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { auth } from '../lib/firebase';
-import { createUserProfile, watchUserProfile, type UserProfile } from '../lib/firebase/users';
+import { STAFF_ACCOUNT_CODE, STAFF_ACCOUNT_MESSAGE } from '../lib/firebase/auth-errors';
+import {
+  createUserProfile,
+  getUserRole,
+  watchUserProfile,
+  type UserProfile,
+} from '../lib/firebase/users';
 import { registerForPushNotifications, unregisterPushToken } from '../lib/notifications';
 
 export type SignUpInput = {
@@ -43,6 +49,9 @@ type AuthContextValue = {
   signUp: (input: SignUpInput) => Promise<void>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
+  /** Why the app signed the user out on its own (a staff account), for the sign-in screen. */
+  accessNotice: string | null;
+  clearAccessNotice: () => void;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -62,6 +71,19 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+const isStaffRole = (role: string | null | undefined) => role === 'staff' || role === 'admin';
+
+/**
+ * LGU staff and admins work on the web dashboard only, not the resident app. Same test as the
+ * dashboard and isStaff() in firebase/firestore.rules: the `staff` custom claim, or role
+ * 'staff' / 'admin' on users/{uid}.
+ */
+async function isStaffAccount(user: User, forceRefresh: boolean) {
+  const token = await user.getIdTokenResult(forceRefresh).catch(() => null);
+  if (token?.claims.staff === true) return true;
+  return isStaffRole(await getUserRole(user.uid));
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   // Tagged with the uid it was loaded for, so a stale profile is never shown for another user.
@@ -73,6 +95,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const profile = profileLoaded ? loadedProfile.data : null;
   const [initializing, setInitializing] = useState(true);
   const [signingUp, setSigningUp] = useState(false);
+  // True while signIn checks the account isn't staff, so the route guard waits.
+  const [checkingAccess, setCheckingAccess] = useState(false);
+  const [accessNotice, setAccessNotice] = useState<string | null>(null);
 
   useEffect(
     () =>
@@ -97,12 +122,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     );
   }, [user]);
 
+  // A staff session restored from before this check existed, or an account made staff later:
+  // sign it out here too. signIn already checks new sign-ins.
+  const staffProfile = isStaffRole(profile?.role);
+  useEffect(() => {
+    if (!user || user.isAnonymous || signingUp || checkingAccess) return;
+    let cancelled = false;
+    (staffProfile ? Promise.resolve(true) : isStaffAccount(user, false)).then((staff) => {
+      if (cancelled || !staff || auth.currentUser !== user) return;
+      setAccessNotice(STAFF_ACCOUNT_MESSAGE);
+      firebaseSignOut(auth).catch(() => undefined);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, signingUp, checkingAccess, staffProfile]);
+
   // This phone's FCM token, saved on the signed-in user's profile so they get status updates.
   const pushToken = useRef<{ uid: string; token: string } | null>(null);
   const hasProfile = profile !== null;
   useEffect(() => {
-    // Needs the users/{uid} document to exist, so wait for the profile. Guests have none.
-    if (!user || user.isAnonymous || signingUp || !hasProfile) return;
+    // Needs the users/{uid} document to exist, so wait for the profile. Guests have none, and
+    // staff accounts are signed out (above), so they don't get resident notifications.
+    if (!user || user.isAnonymous || signingUp || !hasProfile || staffProfile) return;
     const uid = user.uid;
     let cancelled = false;
     registerForPushNotifications(uid)
@@ -113,17 +155,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [user, signingUp, hasProfile]);
+  }, [user, signingUp, hasProfile, staffProfile]);
 
   const value: AuthContextValue = {
     user,
-    signedIn: user !== null && !signingUp,
+    signedIn: user !== null && !signingUp && !checkingAccess,
     isGuest: user?.isAnonymous ?? false,
     profile,
     profileLoaded,
     initializing,
     signIn: async (email, password) => {
-      await signInWithEmailAndPassword(auth, email.trim(), password);
+      setAccessNotice(null);
+      setCheckingAccess(true);
+      try {
+        const { user: signedInUser } = await signInWithEmailAndPassword(
+          auth,
+          email.trim(),
+          password,
+        );
+        // Force a token refresh so a staff claim granted since the last sign-in is seen.
+        if (await isStaffAccount(signedInUser, true)) {
+          await firebaseSignOut(auth).catch(() => undefined);
+          throw new FirebaseError(STAFF_ACCOUNT_CODE, STAFF_ACCOUNT_MESSAGE);
+        }
+      } finally {
+        setCheckingAccess(false);
+      }
     },
     signInAsGuest: async () => {
       await signInAnonymously(auth);
@@ -179,6 +236,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await firebaseSignOut(auth);
     },
     resetPassword: (email) => sendPasswordResetEmail(auth, email.trim()),
+    accessNotice,
+    clearAccessNotice: () => setAccessNotice(null),
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
