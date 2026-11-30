@@ -97,6 +97,11 @@
 						<td>
 							<div class="issue-title">
 								{item.title}
+								{#if item.unreviewedFixed > 0}
+									<span class="fixed-tag" title="{item.unreviewedFixed} new “Looks fixed” from residents">
+										Looks fixed · {item.unreviewedFixed}
+									</span>
+								{/if}
 								{#if item.manualChecks.length > 0}
 									<span class="manual-tag" title={item.manualChecks.map((m) => `${m.id}: ${m.reason}`).join(', ')}>
 										Needs manual check
@@ -274,6 +279,18 @@
 		font-size: 0.86rem;
 		font-weight: 600;
 		color: #0f172a;
+	}
+
+	.fixed-tag {
+		display: inline-block;
+		margin-left: 6px;
+		padding: 1px 7px;
+		border-radius: 999px;
+		background: #d1fae5;
+		color: #065f46;
+		font-size: 0.68rem;
+		font-weight: 700;
+		vertical-align: middle;
 	}
 
 	.manual-tag {
