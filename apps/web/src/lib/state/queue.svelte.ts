@@ -238,10 +238,12 @@ class QueueState {
 			}
 			if (status === 'resolved') {
 				patch.resolvedOn = formatDay(now);
+				patch.resolvedAtTs = now;
 				// The mobile app asks the reporter "LGU marked this fixed. Is it?"
 				patch.awaitingConfirmation = true;
 			} else {
 				patch.resolvedOn = deleteField();
+				patch.resolvedAtTs = deleteField();
 				patch.awaitingConfirmation = deleteField();
 			}
 			batch.update(reportRef(member.id), patch);
@@ -298,6 +300,7 @@ class QueueState {
 						assignedTo: pre.assignedTo ?? deleteField(),
 						// Duplicate review never offers resolved reports, so these were never its own.
 						resolvedOn: deleteField(),
+						resolvedAtTs: deleteField(),
 						awaitingConfirmation: deleteField()
 					});
 					// If it was verified before the merge, verifiedAtTs is still its own; else both came later.

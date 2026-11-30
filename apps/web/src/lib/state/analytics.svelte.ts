@@ -1,3 +1,15 @@
+import { queue } from './queue.svelte.ts';
+import {
+	categoryLabels,
+	DAY_MS,
+	formatDay,
+	reports,
+	type CategoryCode,
+	type ReportDoc
+} from './reports.svelte.ts';
+import { csvCell } from './report-list.svelte.ts';
+import { settings } from './settings.svelte.ts';
+
 export type TimeWindow = '7d' | '30d' | '90d';
 
 export interface CategoryMetric {
@@ -32,95 +44,171 @@ interface WindowDataset {
 	trend: DailyVolumePoint[];
 }
 
-// shortcut: hardcoded sample figures (the page says so), compute from reports.svelte.ts once analytics is specced.
-const DATASETS: Record<TimeWindow, WindowDataset> = {
-	'7d': {
-		totalReports: 54,
-		reportsDelta: '+11% vs prior 7d',
-		mergeRatePct: 37,
-		medianVerifyHours: '2.8 h',
-		medianResolveDays: '4.1 d',
-		categories: [
-			{ category: 'Road damage', reports: 21, groups: 7, avgScore: 76, verifiedRate: 71 },
-			{ category: 'Drainage', reports: 15, groups: 5, avgScore: 73, verifiedRate: 80 },
-			{ category: 'Streetlight', reports: 11, groups: 4, avgScore: 52, verifiedRate: 64 },
-			{ category: 'Sidewalk', reports: 7, groups: 3, avgScore: 49, verifiedRate: 57 }
-		],
-		barangays: [
-			{ barangay: 'Lahug', reports: 17, criticalGroups: 2, avgAgeDays: 5 },
-			{ barangay: 'Sto. Niño', reports: 11, criticalGroups: 1, avgAgeDays: 3 },
-			{ barangay: 'Mabolo', reports: 10, criticalGroups: 1, avgAgeDays: 4 },
-			{ barangay: 'Banilad', reports: 9, criticalGroups: 1, avgAgeDays: 6 },
-			{ barangay: 'Camputhaw', reports: 7, criticalGroups: 0, avgAgeDays: 4 }
-		],
-		trend: [
-			{ label: 'Fri', received: 8, verified: 6 },
-			{ label: 'Sat', received: 6, verified: 5 },
-			{ label: 'Sun', received: 5, verified: 4 },
-			{ label: 'Mon', received: 10, verified: 8 },
-			{ label: 'Tue', received: 9, verified: 7 },
-			{ label: 'Wed', received: 8, verified: 7 },
-			{ label: 'Thu', received: 8, verified: 6 }
-		]
-	},
-	'30d': {
-		totalReports: 213,
-		reportsDelta: '+18% vs prior 30d',
-		mergeRatePct: 41,
-		medianVerifyHours: '3.2 h',
-		medianResolveDays: '4.6 d',
-		categories: [
-			{ category: 'Road damage', reports: 82, groups: 26, avgScore: 74, verifiedRate: 76 },
-			{ category: 'Drainage', reports: 58, groups: 19, avgScore: 71, verifiedRate: 82 },
-			{ category: 'Streetlight', reports: 43, groups: 16, avgScore: 48, verifiedRate: 68 },
-			{ category: 'Sidewalk', reports: 30, groups: 12, avgScore: 46, verifiedRate: 63 }
-		],
-		barangays: [
-			{ barangay: 'Lahug', reports: 64, criticalGroups: 4, avgAgeDays: 7 },
-			{ barangay: 'Sto. Niño', reports: 42, criticalGroups: 2, avgAgeDays: 4 },
-			{ barangay: 'Mabolo', reports: 39, criticalGroups: 2, avgAgeDays: 6 },
-			{ barangay: 'Banilad', reports: 36, criticalGroups: 1, avgAgeDays: 8 },
-			{ barangay: 'Camputhaw', reports: 32, criticalGroups: 1, avgAgeDays: 5 }
-		],
-		trend: [
-			{ label: 'Wk 1', received: 46, verified: 34 },
-			{ label: 'Wk 2', received: 52, verified: 41 },
-			{ label: 'Wk 3', received: 57, verified: 46 },
-			{ label: 'Wk 4', received: 58, verified: 49 }
-		]
-	},
-	'90d': {
-		totalReports: 618,
-		reportsDelta: '+9% vs prior 90d',
-		mergeRatePct: 44,
-		medianVerifyHours: '3.6 h',
-		medianResolveDays: '5.2 d',
-		categories: [
-			{ category: 'Road damage', reports: 244, groups: 74, avgScore: 72, verifiedRate: 81 },
-			{ category: 'Drainage', reports: 176, groups: 54, avgScore: 70, verifiedRate: 85 },
-			{ category: 'Streetlight', reports: 112, groups: 39, avgScore: 47, verifiedRate: 74 },
-			{ category: 'Sidewalk', reports: 86, groups: 31, avgScore: 45, verifiedRate: 70 }
-		],
-		barangays: [
-			{ barangay: 'Lahug', reports: 186, criticalGroups: 9, avgAgeDays: 8 },
-			{ barangay: 'Sto. Niño', reports: 124, criticalGroups: 5, avgAgeDays: 5 },
-			{ barangay: 'Mabolo', reports: 112, criticalGroups: 4, avgAgeDays: 6 },
-			{ barangay: 'Banilad', reports: 104, criticalGroups: 3, avgAgeDays: 9 },
-			{ barangay: 'Camputhaw', reports: 92, criticalGroups: 2, avgAgeDays: 6 }
-		],
-		trend: [
-			{ label: 'Sep', received: 194, verified: 152 },
-			{ label: 'Oct', received: 211, verified: 170 },
-			{ label: 'Nov', received: 213, verified: 170 }
-		]
-	}
-};
+const WINDOW_DAYS: Record<TimeWindow, number> = { '7d': 7, '30d': 30, '90d': 90 };
 
+/** Trend bucket size per window: 7 × 1 day, 5 × 6 days, 6 × 15 days. */
+const BUCKET_DAYS: Record<TimeWindow, number> = { '7d': 1, '30d': 6, '90d': 15 };
+
+const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Staff have checked it: any status past 'received'. */
+const isVerified = (d: ReportDoc) => d.status !== 'received' || d.verifiedAtTs !== undefined;
+
+/** The issue group a report belongs to (its lead report id). */
+const groupId = (d: ReportDoc) => d.mergedInto ?? d.id;
+
+function median(values: number[]) {
+	if (values.length === 0) return null;
+	const sorted = [...values].sort((a, b) => a - b);
+	const mid = Math.floor(sorted.length / 2);
+	return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+const pct = (part: number, whole: number) => (whole === 0 ? 0 : Math.round((part / whole) * 100));
+
+const average = (values: number[]) =>
+	values.length === 0 ? 0 : Math.round(values.reduce((s, v) => s + v, 0) / values.length);
+
+/**
+ * When a report was resolved: resolvedAtTs, or for reports resolved before that field
+ * existed, the "Nov 15" resolvedOn text read as the first such date after creation.
+ */
+function resolvedAt(d: ReportDoc): Date | undefined {
+	if (d.resolvedAtTs) return d.resolvedAtTs;
+	const match = d.resolvedOn?.match(/^([A-Z][a-z]{2}) (\d{1,2})$/);
+	if (!match) return undefined;
+	const month = months.indexOf(match[1]);
+	if (month < 0) return undefined;
+	const at = (year: number) => new Date(year, month, Number(match[2]), 23, 59);
+	const year = d.createdAt.getFullYear();
+	return at(year) < d.createdAt ? at(year + 1) : at(year);
+}
+
+function compute(window: TimeWindow, docs: ReportDoc[], now: number): WindowDataset {
+	const days = WINDOW_DAYS[window];
+	const since = now - days * DAY_MS;
+	const inWindow = docs.filter((d) => d.createdAt.getTime() >= since);
+	const prior = docs.filter((d) => {
+		const t = d.createdAt.getTime();
+		return t >= since - days * DAY_MS && t < since;
+	}).length;
+
+	const total = inWindow.length;
+	const reportsDelta =
+		prior === 0
+			? total === 0
+				? `No reports in prior ${window}`
+				: `None in prior ${window}`
+			: `${total >= prior ? '+' : ''}${Math.round(((total - prior) / prior) * 100)}% vs prior ${window}`;
+
+	const verifyHours = median(
+		inWindow
+			.filter((d) => d.verifiedAtTs)
+			.map((d) => (d.verifiedAtTs!.getTime() - d.createdAt.getTime()) / 3_600_000)
+	);
+
+	// Resolve time per issue group: its first report to the lead's resolution, for groups
+	// resolved inside the window.
+	const groupsById = Object.fromEntries(queue.items.map((g) => [g.id, g]));
+	const firstMsByGroup: Record<string, number> = {};
+	for (const d of docs) {
+		const id = groupId(d);
+		const t = d.createdAt.getTime();
+		firstMsByGroup[id] = Math.min(firstMsByGroup[id] ?? t, t);
+	}
+	const resolveDays = median(
+		docs
+			.filter((d) => !d.mergedInto && d.status === 'resolved')
+			.flatMap((lead) => {
+				const at = resolvedAt(lead);
+				if (!at || at.getTime() < since) return [];
+				const first = firstMsByGroup[lead.id] ?? lead.createdAt.getTime();
+				return [Math.max(0, (at.getTime() - first) / DAY_MS)];
+			})
+	);
+
+	const categories = (Object.keys(categoryLabels) as CategoryCode[])
+		.map((code) => {
+			const rows = inWindow.filter((d) => d.category === code);
+			const groupIds = new Set(rows.map(groupId));
+			const scores = [...groupIds].flatMap((id) => {
+				const g = groupsById[id];
+				return g ? [g.score] : [];
+			});
+			return {
+				category: categoryLabels[code],
+				reports: rows.length,
+				groups: groupIds.size,
+				avgScore: average(scores),
+				verifiedRate: pct(rows.filter(isVerified).length, rows.length)
+			};
+		})
+		.sort((a, b) => b.reports - a.reports);
+
+	const threshold = settings.current.criticalThreshold;
+	const byBarangay: Record<string, ReportDoc[]> = {};
+	for (const d of inWindow) {
+		const key = d.area?.trim() || 'Unspecified';
+		(byBarangay[key] ??= []).push(d);
+	}
+	const barangays = Object.entries(byBarangay)
+		.map(([barangay, rows]) => {
+			const openGroups = [...new Set(rows.map(groupId))].flatMap((id) => {
+				const g = groupsById[id];
+				return g && g.status !== 'Resolved' ? [g] : [];
+			});
+			return {
+				barangay,
+				reports: rows.length,
+				criticalGroups: openGroups.filter((g) => g.score >= threshold).length,
+				avgAgeDays: average(openGroups.map((g) => g.ageDays))
+			};
+		})
+		.sort((a, b) => b.reports - a.reports || a.barangay.localeCompare(b.barangay));
+
+	// Trend buckets, oldest first, the last one ending tonight.
+	const bucketDays = BUCKET_DAYS[window];
+	const nowDate = new Date(now);
+	const end =
+		new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()).getTime() + DAY_MS;
+	const bucketCount = Math.ceil(days / bucketDays);
+	const trend: DailyVolumePoint[] = Array.from({ length: bucketCount }, (_, i) => {
+		const start = end - (bucketCount - i) * bucketDays * DAY_MS;
+		const stop = start + bucketDays * DAY_MS;
+		const rows = docs.filter((d) => {
+			const t = d.createdAt.getTime();
+			return t >= start && t < stop;
+		});
+		const startDate = new Date(start);
+		return {
+			label: bucketDays === 1 ? weekdays[startDate.getDay()] : formatDay(startDate),
+			received: rows.length,
+			verified: rows.filter(isVerified).length
+		};
+	});
+
+	return {
+		totalReports: total,
+		reportsDelta,
+		mergeRatePct: pct(inWindow.filter((d) => d.mergedInto).length, total),
+		medianVerifyHours: verifyHours === null ? '—' : `${verifyHours.toFixed(1)} h`,
+		medianResolveDays: resolveDays === null ? '—' : `${resolveDays.toFixed(1)} d`,
+		categories,
+		barangays,
+		trend
+	};
+}
+
+/** Analytics computed live from the Firestore reports listener in reports.svelte.ts. */
 class AnalyticsState {
 	window = $state<TimeWindow>('30d');
 	selectedCategory = $state<string>('ALL');
 
-	data = $derived(DATASETS[this.window]);
+	loaded = $derived(reports.loaded);
+	error = $derived(reports.error);
+
+	data = $derived(compute(this.window, reports.docs, Date.now()));
 
 	visibleCategories = $derived(
 		this.selectedCategory === 'ALL'
@@ -145,7 +233,7 @@ class AnalyticsState {
 			'Verification Rate (%)'
 		];
 		const rows = this.visibleCategories.map((c) => [
-			`"${c.category}"`,
+			csvCell(c.category),
 			c.reports,
 			c.groups,
 			c.avgScore,
