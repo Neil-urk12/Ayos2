@@ -107,9 +107,11 @@ function buildSuggestion(
 			street: report.street,
 			reportedAt: report.receivedAt,
 			gpsAccuracy:
-				report.accuracy !== undefined
-					? `GPS accuracy ±${report.accuracy} m`
-					: 'GPS accuracy not recorded',
+				report.accuracy === 0
+					? 'Location pinned on the map by the resident'
+					: report.accuracy !== undefined
+						? `GPS accuracy ±${report.accuracy} m`
+						: 'GPS accuracy not recorded',
 			note: report.danger ? 'Resident marked: danger to people' : 'Not marked as a danger',
 			photoLabel: `New report photo · ${report.id}`
 		},

@@ -46,7 +46,13 @@ function toCitizenReport(d: ReportDoc, leads: Set<string>, now: number): Citizen
 		barangay: d.area,
 		submittedAt: formatDayTime(d.createdAt),
 		ageDays: Math.max(0, Math.floor((now - d.createdAt.getTime()) / DAY_MS)),
-		gpsAccuracy: d.accuracy === undefined ? '—' : `±${Math.round(d.accuracy)} m`,
+		// accuracy 0: the resident pinned the spot on the map instead of using GPS (FR-04).
+		gpsAccuracy:
+			d.accuracy === undefined
+				? '—'
+				: d.accuracy === 0
+					? 'Pinned on map'
+					: `±${Math.round(d.accuracy)} m`,
 		residentFlag: d.danger ? 'Danger to people' : undefined,
 		manualCheck: manualCheckReason(d, now),
 		groupCode: d.mergedInto ?? (leads.has(d.id) ? d.id : null),
