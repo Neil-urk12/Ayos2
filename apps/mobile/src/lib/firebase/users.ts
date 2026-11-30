@@ -1,5 +1,6 @@
 import {
   doc,
+  getDoc,
   onSnapshot,
   serverTimestamp,
   setDoc,
@@ -10,7 +11,8 @@ import {
 
 import { collections, db } from './firestore';
 
-export type UserRole = 'resident';
+/** Residents sign up as 'resident'; 'staff' and 'admin' are set by hand for LGU accounts. */
+export type UserRole = 'resident' | 'staff' | 'admin';
 
 /** The users/{uid} document. Field names must match firebase/firestore.rules. */
 export type UserProfile = {
@@ -46,6 +48,13 @@ export function createUserProfile(input: {
     updatedAt: serverTimestamp(),
   };
   return setDoc(userRef(input.uid), data);
+}
+
+/** The role on users/{uid}, or null if there's no profile or it can't be read. */
+export async function getUserRole(uid: string): Promise<string | null> {
+  const snap = await getDoc(userRef(uid)).catch(() => null);
+  const role = snap?.exists() ? snap.data().role : null;
+  return typeof role === 'string' ? role : null;
 }
 
 /** Calls back with the profile, or null if the document doesn't exist yet. */
