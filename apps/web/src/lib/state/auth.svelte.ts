@@ -50,7 +50,7 @@ async function accessOf(user: User, forceRefresh = false) {
 class StaffAuth {
 	user = $state<User | null>(null);
 	isStaff = $state(false);
-	/** LGU admin: may edit tips and priority weights. */
+	/** LGU admin: may edit priority weights. */
 	isAdmin = $state(false);
 	/** False until Firebase has restored (or ruled out) a saved session. */
 	ready = $state(false);
