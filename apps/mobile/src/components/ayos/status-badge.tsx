@@ -8,6 +8,7 @@ const tones: Record<ReportStatus, { bg: string; fg: string }> = {
   verified: { bg: '#E3ECFF', fg: '#1E40AF' },
   in_progress: { bg: '#FEF3C7', fg: '#92400E' },
   resolved: { bg: '#DCFCE7', fg: '#166534' },
+  removed: { bg: '#FEE2E2', fg: '#991B1B' },
 };
 
 export function StatusBadge({ status }: { status: ReportStatus }) {

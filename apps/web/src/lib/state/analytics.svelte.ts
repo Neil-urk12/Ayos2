@@ -85,7 +85,9 @@ function resolvedAt(d: ReportDoc): Date | undefined {
 	return at(year) < d.createdAt ? at(year + 1) : at(year);
 }
 
-function compute(window: TimeWindow, docs: ReportDoc[], now: number): WindowDataset {
+function compute(window: TimeWindow, allDocs: ReportDoc[], now: number): WindowDataset {
+	// Removed reports were invalid, so they don't count toward any figure.
+	const docs = allDocs.filter((d) => d.status !== 'removed');
 	const days = WINDOW_DAYS[window];
 	const since = now - days * DAY_MS;
 	const inWindow = docs.filter((d) => d.createdAt.getTime() >= since);

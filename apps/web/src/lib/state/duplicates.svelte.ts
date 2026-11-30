@@ -147,8 +147,9 @@ export function findSuggestions(
 ): DuplicateSuggestion[] {
 	const { radiusMeters, windowDays, threshold } = settings.current.duplicates;
 	// Oldest first, so each report only walks back through the groups inside the time window.
+	// Removed reports were taken down as invalid: neither suggested nor matched against.
 	const groups = docs
-		.filter((d) => !d.mergedInto)
+		.filter((d) => !d.mergedInto && d.status !== 'removed')
 		.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 	const suggestions: DuplicateSuggestion[] = [];
 

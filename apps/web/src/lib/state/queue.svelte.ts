@@ -25,7 +25,7 @@ import {
 import { csvCell } from './report-list.svelte.ts';
 import { settings, type Settings } from './settings.svelte.ts';
 
-export type IssueStatus = 'In progress' | 'Verified' | 'Received' | 'Resolved';
+export type IssueStatus = 'In progress' | 'Verified' | 'Received' | 'Resolved' | 'Removed';
 
 export interface GroupReportItem {
 	id: string;
@@ -61,7 +61,8 @@ const statusCodes: Record<IssueStatus, StatusCode> = {
 	Received: 'received',
 	Verified: 'verified',
 	'In progress': 'in_progress',
-	Resolved: 'resolved'
+	Resolved: 'resolved',
+	Removed: 'removed'
 };
 
 /** The staff severity dropdown's options, by severity. */
@@ -159,6 +160,8 @@ class QueueState {
 	selectedBarangay = $state<string>('ALL');
 	selectedIssueId = $state<string | null>(null);
 	feedback = $state<string | null>(null);
+	/** The issue whose "Remove report" confirmation is open, if any. */
+	removingIssueId = $state<string | null>(null);
 	/** Unsent "Update to residents" text, by group id. */
 	drafts = $state<Record<string, string>>({});
 
@@ -171,11 +174,11 @@ class QueueState {
 	categories = $derived(Array.from(new Set(this.items.map((i) => i.category))).sort());
 	barangays = $derived(Array.from(new Set(this.items.map((i) => i.barangay))).sort());
 
-	/** Open groups (not resolved) matching the filters, highest score first. */
+	/** Open groups (not resolved or removed) matching the filters, highest score first. */
 	filteredItems = $derived(
 		this.items
 			.filter((item) => {
-				const open = item.status !== 'Resolved';
+				const open = item.status !== 'Resolved' && item.status !== 'Removed';
 				const matchCat = this.selectedCategory === 'ALL' || item.category === this.selectedCategory;
 				const matchBrgy =
 					this.selectedBarangay === 'ALL' || item.barangay === this.selectedBarangay;
@@ -216,6 +219,7 @@ class QueueState {
 
 	closeIssue() {
 		this.feedback = null;
+		this.removingIssueId = null;
 		this.selectedIssueId = null;
 	}
 
@@ -227,11 +231,19 @@ class QueueState {
 
 	/** Sets the status on the group and every merged report, so each resident sees it. */
 	async setStatus(issueId: string, label: IssueStatus) {
+		if (label === 'Removed') {
+			this.removingIssueId = issueId;
+			return;
+		}
 		const status = statusCodes[label];
 		const now = new Date();
 		const batch = writeBatch(db);
 		for (const member of this.#members(issueId)) {
 			const patch: Record<string, unknown> = { status };
+			// Leaving Removed through the dropdown: drop the saved pre-removal state.
+			if (member.status === 'removed') {
+				Object.assign(patch, { preRemoval: deleteField(), removedBy: deleteField() });
+			}
 			if (status !== 'received' && !member.verifiedAt) {
 				patch.verifiedAt = formatDayTime(now);
 				patch.verifiedAtTs = now;
@@ -326,6 +338,64 @@ class QueueState {
 			this.feedback = `Unmerged ${reportCode} from ${issueId}.`;
 		} catch (error) {
 			this.feedback = `Couldn't unmerge ${reportCode}: ${errorText(error)}`;
+		}
+	}
+
+	/**
+	 * Removes an invalid issue group (FR-20): every report in it becomes 'removed', which takes it
+	 * off the mobile map, list and similar-issue check, and out of the queue and duplicate review.
+	 * The reason is posted as the status note, so reporters are told why. Restorable.
+	 */
+	async removeIssue(issueId: string, reason: string) {
+		const note = reason.trim();
+		if (!note) {
+			this.feedback = 'Give a reason for removing it; reporters will see it.';
+			return false;
+		}
+		const members = this.#members(issueId);
+		if (members.length === 0) return false;
+		const batch = writeBatch(db);
+		for (const member of members) {
+			if (member.status === 'removed') continue;
+			batch.update(reportRef(member.id), {
+				status: 'removed',
+				statusNote: note,
+				preRemoval: { status: member.status, statusNote: member.statusNote ?? null },
+				removedBy: staff.user?.uid ?? '',
+				awaitingConfirmation: deleteField()
+			});
+		}
+		try {
+			await batch.commit();
+			this.removingIssueId = null;
+			this.feedback = `Removed ${issueId}${members.length > 1 ? ` and its ${members.length - 1} merged reports` : ''}. It's off the queue now; restore it here or from All reports.`;
+			return true;
+		} catch (error) {
+			this.feedback = `Couldn't remove ${issueId}: ${errorText(error)}`;
+			return false;
+		}
+	}
+
+	/** Undoes removeIssue: puts back each report's status and note from before the removal. */
+	async restoreIssue(issueId: string) {
+		const batch = writeBatch(db);
+		for (const member of this.#members(issueId)) {
+			if (member.status !== 'removed') continue;
+			const pre = member.preRemoval;
+			batch.update(reportRef(member.id), {
+				status: pre?.status ?? 'received',
+				statusNote: pre?.statusNote ?? deleteField(),
+				preRemoval: deleteField(),
+				removedBy: deleteField()
+			});
+		}
+		try {
+			await batch.commit();
+			this.feedback = `Restored ${issueId}.`;
+			return true;
+		} catch (error) {
+			this.feedback = `Couldn't restore ${issueId}: ${errorText(error)}`;
+			return false;
 		}
 	}
 

@@ -30,9 +30,10 @@ export default function MyReportsScreen() {
   const [tab, setTab] = useState<Tab>('open');
 
   const mine = reports.filter((r) => r.mine);
-  const open = mine.filter((r) => r.status !== 'resolved');
-  const resolved = mine.filter((r) => r.status === 'resolved');
-  const toConfirm = resolved.filter((r) => r.awaitingConfirmation);
+  const open = mine.filter((r) => r.status !== 'resolved' && r.status !== 'removed');
+  // Removed reports are closed too; they keep their Removed badge.
+  const resolved = mine.filter((r) => r.status === 'resolved' || r.status === 'removed');
+  const toConfirm = resolved.filter((r) => r.status === 'resolved' && r.awaitingConfirmation);
   const listed = tab === 'open' ? open : resolved;
 
   return (
@@ -48,7 +49,7 @@ export default function MyReportsScreen() {
         {(
           [
             ['open', `Open (${open.length})`],
-            ['resolved', `Resolved (${resolved.length})`],
+            ['resolved', `Closed (${resolved.length})`],
           ] as const
         ).map(([key, label]) => {
           const active = tab === key;
@@ -119,7 +120,7 @@ export default function MyReportsScreen() {
           <Text style={[styles.empty, { color: colors.textSecondary }]}>
             {tab === 'open'
               ? 'No open reports. Tap + to report a problem.'
-              : 'Nothing resolved yet.'}
+              : 'Nothing resolved or removed yet.'}
           </Text>
         ) : (
           listed.map((report) => (

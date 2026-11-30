@@ -7,7 +7,13 @@ import {
 	type ReportDoc
 } from './reports.svelte.ts';
 
-export type ReportStatus = 'Received' | 'Verified' | 'In progress' | 'Resolved' | 'Duplicate';
+export type ReportStatus =
+	| 'Received'
+	| 'Verified'
+	| 'In progress'
+	| 'Resolved'
+	| 'Removed'
+	| 'Duplicate';
 
 export interface CitizenReport {
 	id: string;
@@ -41,7 +47,12 @@ function toCitizenReport(d: ReportDoc, leads: Set<string>, now: number): Citizen
 		residentFlag: d.danger ? 'Danger to people' : undefined,
 		groupCode: d.mergedInto ?? (leads.has(d.id) ? d.id : null),
 		matchScore: d.mergedInto ? (d.mergeScore ?? '—') : 'First report',
-		status: d.mergedInto ? 'Duplicate' : ((statusLabels[d.status] ?? 'Received') as ReportStatus),
+		status:
+			d.status === 'removed'
+				? 'Removed'
+				: d.mergedInto
+					? 'Duplicate'
+					: ((statusLabels[d.status] ?? 'Received') as ReportStatus),
 		notes: d.statusNote ?? ''
 	};
 }
@@ -72,7 +83,7 @@ class ReportListState {
 
 	categories = $derived(Array.from(new Set(this.items.map((r) => r.category))).sort());
 	barangays = $derived(Array.from(new Set(this.items.map((r) => r.barangay))).sort());
-	statuses: ReportStatus[] = ['Received', 'Verified', 'In progress', 'Resolved', 'Duplicate'];
+	statuses: ReportStatus[] = ['Received', 'Verified', 'In progress', 'Resolved', 'Duplicate', 'Removed'];
 
 	filteredItems = $derived(
 		this.items.filter((rep) => {

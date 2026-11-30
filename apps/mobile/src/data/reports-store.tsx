@@ -197,7 +197,8 @@ export function ReportsProvider({ children }: { children: ReactNode }) {
     findSimilar: (d) =>
       reports
         // Merged reports are part of another report's group; match the group instead.
-        .filter((r) => r.category === d.category && !r.mergedInto)
+        // Removed reports were taken down as invalid, so they can't be joined either.
+        .filter((r) => r.category === d.category && !r.mergedInto && r.status !== 'removed')
         .map((report) => ({ report, distance: distanceBetween(report, d) }))
         .filter(({ distance }) => distance <= SIMILAR_RADIUS_METRES)
         .sort((a, b) => {
