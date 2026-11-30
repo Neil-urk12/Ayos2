@@ -41,10 +41,13 @@ export interface IssueGroup {
 	/** The group's lead report id (reports/{id}); merged reports point at it via mergedInto. */
 	id: string;
 	groupCode: string;
+	/** The resident's description of the problem; falls back to the generated title. */
 	title: string;
 	category: string;
 	street: string;
 	barangay: string;
+	/** GPS position of the group's first report; missing on reports from before GPS. */
+	location?: { latitude: number; longitude: number };
 	firstReportedLabel: string;
 	reports: number;
 	ageDays: number;
@@ -124,10 +127,11 @@ function buildGroup(lead: ReportDoc, drafts: Record<string, string>, now: number
 	return {
 		id: lead.id,
 		groupCode: lead.id,
-		title: lead.title,
+		title: lead.description?.trim() || lead.title,
 		category: categoryLabels[lead.category] ?? lead.category,
 		street: lead.street,
 		barangay: lead.area,
+		location: lead.location,
 		firstReportedLabel: `first reported ${formatDay(new Date(firstMs))} (${ageLabel})`,
 		reports: count,
 		ageDays,
@@ -533,3 +537,25 @@ class QueueState {
 }
 
 export const queue = new QueueState();
+
+export type PriorityTier = 'Critical' | 'High' | 'Medium' | 'Low';
+
+/** Score bands, highest first; the queue's score bars and the map pins share these colors. */
+export const priorityTiers: { tier: PriorityTier; color: string }[] = [
+	{ tier: 'Critical', color: '#dc2626' },
+	{ tier: 'High', color: '#ea580c' },
+	{ tier: 'Medium', color: '#d97706' },
+	{ tier: 'Low', color: '#475569' }
+];
+
+export function scoreTier(score: number): PriorityTier {
+	if (score >= settings.current.criticalThreshold) return 'Critical';
+	if (score >= 60) return 'High';
+	if (score >= 45) return 'Medium';
+	return 'Low';
+}
+
+export function scoreColor(score: number): string {
+	const tier = scoreTier(score);
+	return priorityTiers.find((t) => t.tier === tier)!.color;
+}
