@@ -1,14 +1,22 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import IssueDetailView from '#lib/components/IssueDetailView.svelte';
+	import IssueMap from '#lib/components/IssueMap.svelte';
 	import { duplicates } from '#lib/state/duplicates.svelte.ts';
-	import { queue, statusFilterOptions } from '#lib/state/queue.svelte.ts';
-	import { settings } from '#lib/state/settings.svelte.ts';
+	import {
+		priorityTiers,
+		queue,
+		scoreColor,
+		statusFilterOptions
+	} from '#lib/state/queue.svelte.ts';
 
-	function scoreColor(score: number): string {
-		if (score >= settings.current.criticalThreshold) return '#dc2626';
-		if (score >= 60) return '#ea580c';
-		if (score >= 45) return '#d97706';
-		return '#475569';
+	const unpinned = $derived(queue.filteredItems.filter((i) => !i.location).length);
+
+	/** Descriptions can run long; the row shows the start, the tooltip the rest. */
+	function shorten(text: string, max = 90): string {
+		const flat = text.replace(/\s+/g, ' ');
+		return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
 	}
 
 	function statusClass(status: string): string {
@@ -88,6 +96,7 @@
 </section>
 
 
+	<div class="queue-grid">
 	<section class="table-card" aria-label="Ranked issue groups">
 		<table class="queue-table">
 			<thead>
@@ -105,8 +114,8 @@
 					<tr class="clickable-row" onclick={() => queue.openIssue(item.id)}>
 						<td class="col-rank muted">{index + 1}</td>
 						<td>
-							<div class="issue-title">
-								{item.title}
+							<div class="issue-title" title={item.title.length > 90 ? item.title : undefined}>
+								{shorten(item.title)}
 								{#if item.unreviewedFixed > 0}
 									<span class="fixed-tag" title="{item.unreviewedFixed} new “Looks fixed” from residents">
 										Looks fixed · {item.unreviewedFixed}
@@ -145,6 +154,42 @@
 			</tbody>
 		</table>
 	</section>
+
+	<aside class="cluster-card" aria-label="Where issues cluster">
+		<div class="cluster-head">
+			<h2>Where issues cluster</h2>
+			<a href={resolve('/map')} class="text-link">Open map</a>
+		</div>
+		<div class="cluster-map">
+			<IssueMap items={queue.filteredItems} interactive={false} onSelect={(id) => queue.openIssue(id)} />
+		</div>
+		<div class="legend">
+			{#each priorityTiers as t (t.tier)}
+				<span class="legend-item"><span class="dot" style="background: {t.color};"></span>{t.tier}</span>
+			{/each}
+		</div>
+		{#if unpinned > 0}
+			<p class="cluster-note">
+				{unpinned}
+				{unpinned === 1 ? "group has no GPS and isn't" : "groups have no GPS and aren't"} on the map.
+			</p>
+		{/if}
+		<div class="dup-row">
+			<span>
+				{#if duplicates.totalCount > 0}
+					{duplicates.totalCount} new {duplicates.totalCount === 1 ? 'report has' : 'reports have'} a possible match
+				{:else}
+					No reports waiting for a duplicate check
+				{/if}
+			</span>
+			{#if duplicates.totalCount > 0}
+				<button type="button" class="btn-review" onclick={() => goto(resolve('/duplicates'))}>
+					Review
+				</button>
+			{/if}
+		</div>
+	</aside>
+	</div>
 {/if}
 
 
@@ -224,6 +269,106 @@
 	.kpi-note {
 		font-size: 0.72rem;
 		color: #94a3b8;
+	}
+
+	.queue-grid {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 320px;
+		gap: 18px;
+		align-items: start;
+	}
+
+	@media (max-width: 1100px) {
+		.queue-grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+
+	.cluster-card {
+		background: #ffffff;
+		border: 1px solid #e2e8f0;
+		border-radius: 8px;
+		padding: 16px 18px;
+	}
+
+	.cluster-head {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		margin-bottom: 12px;
+	}
+
+	.cluster-head h2 {
+		margin: 0;
+		font-size: 0.9rem;
+		font-weight: 700;
+		color: #0f172a;
+	}
+
+	.text-link {
+		font-size: 0.78rem;
+		font-weight: 500;
+		color: #2563eb;
+	}
+
+	.cluster-map {
+		height: 280px;
+	}
+
+	.legend {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px;
+		margin-top: 10px;
+		font-size: 0.74rem;
+		color: #334155;
+	}
+
+	.legend-item {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+	}
+
+	.dot {
+		width: 9px;
+		height: 9px;
+		border-radius: 999px;
+	}
+
+	.cluster-note {
+		margin: 8px 0 0;
+		font-size: 0.72rem;
+		color: #94a3b8;
+	}
+
+	.dup-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		margin-top: 12px;
+		padding-top: 12px;
+		border-top: 1px solid #f1f5f9;
+		font-size: 0.78rem;
+		color: #334155;
+	}
+
+	.btn-review {
+		flex-shrink: 0;
+		height: 32px;
+		padding: 0 14px;
+		border: none;
+		border-radius: 6px;
+		background: #1d4ed8;
+		color: #ffffff;
+		font-size: 0.78rem;
+		font-weight: 600;
+		cursor: pointer;
+	}
+
+	.btn-review:hover {
+		background: #1e40af;
 	}
 
 	.table-card {

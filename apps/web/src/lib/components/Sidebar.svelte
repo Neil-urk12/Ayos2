@@ -6,7 +6,7 @@
 
 	interface NavItem {
 		label: string;
-		href: '/' | '/duplicates' | '/reports' | '/analytics' | '/weights';
+		href: '/' | '/duplicates' | '/map' | '/reports' | '/analytics' | '/weights';
 		badge?: number;
 	}
 
@@ -19,6 +19,7 @@
 	const navItems = $derived<NavItem[]>([
 		{ label: 'Priority queue', href: '/' },
 		{ label: 'Duplicate review', href: '/duplicates', badge: duplicates.totalCount },
+		{ label: 'Map view', href: '/map' },
 		{ label: 'All reports', href: '/reports' },
 		{ label: 'Analytics', href: '/analytics' },
 		{ label: 'Priority weights', href: '/weights' }
