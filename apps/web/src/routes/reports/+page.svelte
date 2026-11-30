@@ -1,11 +1,17 @@
 <script lang="ts">
+	import RemoveIssueForm from '#lib/components/RemoveIssueForm.svelte';
+	import { queue } from '#lib/state/queue.svelte.ts';
 	import { reportList, type ReportStatus } from '#lib/state/report-list.svelte.ts';
+	import { reports } from '#lib/state/reports.svelte.ts';
+
+	let removing = $state<string | null>(null);
 
 	function badgeClass(status: ReportStatus): string {
 		if (status === 'In progress') return 'pill progress';
 		if (status === 'Verified') return 'pill verified';
 		if (status === 'Duplicate') return 'pill duplicate';
 		if (status === 'Resolved') return 'pill resolved';
+		if (status === 'Removed') return 'pill removed';
 		return 'pill received';
 	}
 </script>
@@ -186,6 +192,36 @@
 					<dd>{detail.notes || '—'}</dd>
 				</div>
 			</dl>
+
+			<div class="inspector-actions">
+				{#if detail.status === 'Removed'}
+					<button
+						type="button"
+						class="btn-export"
+						onclick={() => queue.restoreIssue(detail.groupCode ?? detail.id)}
+					>
+						Restore report
+					</button>
+				{:else if detail.status === 'Duplicate'}
+					<p class="action-hint">
+						Merged into {detail.groupCode}. To remove only this report, unmerge it on that issue
+						first; removing {detail.groupCode} removes the whole group.
+					</p>
+				{:else if removing === detail.id}
+					<RemoveIssueForm
+						issueId={detail.id}
+						reportCount={1 + reports.childrenOf(detail.id).length}
+						onCancel={() => (removing = null)}
+					/>
+				{:else}
+					<button type="button" class="btn-remove" onclick={() => (removing = detail.id)}>
+						Remove report
+					</button>
+				{/if}
+				{#if queue.feedback}
+					<p class="action-hint" role="status">{queue.feedback}</p>
+				{/if}
+			</div>
 		</aside>
 	{/if}
 </div>
@@ -439,6 +475,46 @@
 	.pill.resolved {
 		background: #dcfce7;
 		color: #15803d;
+	}
+
+	.pill.removed {
+		background: #fee2e2;
+		color: #991b1b;
+	}
+
+	.inspector-actions {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 8px;
+		margin-top: 14px;
+	}
+
+	.inspector-actions :global(.remove-form) {
+		width: 100%;
+		box-sizing: border-box;
+	}
+
+	.btn-remove {
+		height: 34px;
+		padding: 0 12px;
+		border-radius: 6px;
+		border: 1px solid #fecaca;
+		background: #ffffff;
+		color: #b91c1c;
+		font-size: 0.8rem;
+		font-weight: 600;
+		cursor: pointer;
+	}
+
+	.btn-remove:hover {
+		background: #fef2f2;
+	}
+
+	.action-hint {
+		margin: 0;
+		font-size: 0.76rem;
+		color: #64748b;
 	}
 
 	.pill.received {

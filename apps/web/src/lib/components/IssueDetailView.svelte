@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { IssueGroup, IssueStatus } from '#lib/state/queue.svelte.ts';
 	import { queue } from '#lib/state/queue.svelte.ts';
+	import RemoveIssueForm from '#lib/components/RemoveIssueForm.svelte';
 	import { photos } from '#lib/state/photos.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
 
@@ -23,7 +24,12 @@
 	<div class="top-actions">
 		<select
 			value={issue.status}
-			onchange={(e) => queue.setStatus(issue.id, e.currentTarget.value as IssueStatus)}
+			onchange={(e) => {
+				const label = e.currentTarget.value as IssueStatus;
+				// Removed needs a reason first (the form below), so keep showing the current status.
+				if (label === 'Removed' && issue.status !== 'Removed') e.currentTarget.value = issue.status;
+				queue.setStatus(issue.id, label);
+			}}
 			aria-label="Issue status"
 			class="status-select"
 		>
@@ -31,6 +37,7 @@
 			<option value="Verified">Verified</option>
 			<option value="Received">Received</option>
 			<option value="Resolved">Resolved</option>
+			<option value="Removed">Removed</option>
 		</select>
 		<button
 			type="button"
@@ -39,8 +46,31 @@
 		>
 			Assign crew
 		</button>
+		{#if issue.status === 'Removed'}
+			<button type="button" class="btn-outline" onclick={() => queue.restoreIssue(issue.id)}>
+				Restore
+			</button>
+		{:else}
+			<button
+				type="button"
+				class="btn-outline btn-danger"
+				onclick={() => (queue.removingIssueId = issue.id)}
+			>
+				Remove report
+			</button>
+		{/if}
 	</div>
 </div>
+
+{#if queue.removingIssueId === issue.id}
+	<div class="remove-wrap">
+		<RemoveIssueForm
+			issueId={issue.id}
+			reportCount={issue.reportItems.length}
+			onCancel={() => (queue.removingIssueId = null)}
+		/>
+	</div>
+{/if}
 
 <div class="issue-header">
 	<div class="eyebrow">{issue.groupCode} · {issue.category}</div>
@@ -247,6 +277,19 @@
 
 	.btn-outline:hover {
 		background: #f1f5f9;
+	}
+
+	.btn-danger {
+		color: #b91c1c;
+		border-color: #fecaca;
+	}
+
+	.btn-danger:hover {
+		background: #fef2f2;
+	}
+
+	.remove-wrap {
+		margin-bottom: 16px;
 	}
 
 	.issue-header {
