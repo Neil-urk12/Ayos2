@@ -26,6 +26,7 @@ const featherIcons = {
   moon: 'moon',
   sun: 'sun',
   smartphone: 'smartphone',
+  x: 'x',
 } as const;
 
 const ionIcons = {

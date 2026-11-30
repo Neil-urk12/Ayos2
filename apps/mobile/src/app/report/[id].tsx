@@ -151,7 +151,7 @@ export default function ReportScreen() {
 
 const answerLabels: Record<Confirmation, string> = {
   still_there: 'You said it’s still there.',
-  fixed: 'You said it’s fixed.',
+  fixed: 'You said it looks fixed.',
 };
 
 /**
@@ -206,7 +206,7 @@ function ConfirmCard({ report }: { report: Report }) {
             style={styles.footerButton}
           />
           <Button
-            label="It’s fixed"
+            label="Looks fixed"
             variant="secondary"
             size="md"
             onPress={() => confirmIssue(groupId, 'fixed')}

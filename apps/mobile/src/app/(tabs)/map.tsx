@@ -5,9 +5,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '../../components/ayos/icon';
 import { ReportMap } from '../../components/ayos/report-map';
+import { categoryIcons } from '../../components/ayos/report-map-shared';
 import { ReportRow } from '../../components/ayos/report-row';
 import { StatusBadge } from '../../components/ayos/status-badge';
-import { fonts, radius, shadow, type } from '../../constants/design';
+import { categoryColors, fonts, radius, shadow, type } from '../../constants/design';
 import {
   categoryLabels,
   categoryOrder,
@@ -32,6 +33,8 @@ export default function MapScreen() {
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
+  // The marker whose preview card is showing.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const needle = query.trim().toLowerCase();
   const visible = reports.filter(
@@ -51,13 +54,15 @@ export default function MapScreen() {
   const listed = expanded ? nearby : nearby.slice(0, 2);
 
   const openReport = (report: Report) => router.push(`/report/${report.id}`);
+  // Tapping a marker opens a preview card first; tapping the card opens Report details.
+  const selected = visible.find((r) => r.id === selectedId) ?? null;
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.map }]}>
       <ReportMap
         reports={visible}
         userPosition={userPosition}
-        onOpen={openReport}
+        onOpen={(report) => setSelectedId(report.id)}
         bottomInset={sheetHeight}
       />
 
@@ -112,6 +117,51 @@ export default function MapScreen() {
           })}
         </ScrollView>
       </View>
+
+      {selected && !expanded ? (
+        <View style={[styles.previewWrap, { bottom: sheetHeight + 12 }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${categoryLabels[selected.category]}, reported ${selected.reportedOn}, ${
+              selected.reportCount
+            } ${selected.reportCount === 1 ? 'report' : 'reports'}. Opens report details.`}
+            onPress={() => openReport(selected)}
+            style={({ pressed }) => [
+              styles.preview,
+              { backgroundColor: colors.surface },
+              pressed && styles.previewPressed,
+            ]}
+          >
+            <View
+              style={[styles.previewIcon, { backgroundColor: categoryColors[selected.category] }]}
+            >
+              <Icon name={categoryIcons[selected.category]} size={20} color="#FFFFFF" />
+            </View>
+            <View style={styles.previewBody}>
+              <Text style={[styles.previewCategory, { color: colors.text }]}>
+                {categoryLabels[selected.category]}
+              </Text>
+              <Text style={[styles.previewMeta, { color: colors.textSecondary }]} numberOfLines={1}>
+                {selected.title} · {selected.street}
+              </Text>
+              <Text style={[styles.previewMeta, { color: colors.textSecondary }]}>
+                Reported {selected.reportedOn} · {selected.reportCount}{' '}
+                {selected.reportCount === 1 ? 'report' : 'reports'}
+              </Text>
+            </View>
+            <Icon name="chevron-right" size={20} color={colors.textMuted} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close preview"
+            onPress={() => setSelectedId(null)}
+            hitSlop={10}
+            style={[styles.previewClose, { backgroundColor: colors.surface }]}
+          >
+            <Icon name="x" size={16} color={colors.textSecondary} />
+          </Pressable>
+        </View>
+      ) : null}
 
       <View
         style={[styles.sheet, expanded && styles.sheetExpanded, { backgroundColor: colors.surface }]}
@@ -194,6 +244,38 @@ const styles = StyleSheet.create({
   },
   chipText: { fontFamily: fonts.medium, fontSize: 14.5 },
   chipTextActive: { fontFamily: fonts.semibold },
+  previewWrap: { position: 'absolute', left: 16, right: 16 },
+  preview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    paddingRight: 12,
+    borderRadius: radius.lg,
+    ...shadow.raised,
+  },
+  previewPressed: { opacity: 0.85 },
+  previewIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewBody: { flex: 1, gap: 2 },
+  previewCategory: { fontFamily: fonts.semibold, fontSize: 16 },
+  previewMeta: { ...type.meta, fontSize: 14 },
+  previewClose: {
+    position: 'absolute',
+    top: -10,
+    right: -6,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadow.card,
+  },
   sheet: {
     position: 'absolute',
     left: 0,

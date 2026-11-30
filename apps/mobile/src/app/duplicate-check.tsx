@@ -117,12 +117,12 @@ export default function DuplicateCheckScreen() {
           <Button label="It’s back, report it again" onPress={() => showReport(submitNew(draft))} />
         ) : (
           <Button
-            label="Same problem, add my report"
+            label="Looks the same, add my report"
             onPress={() => showReport(joinExisting(match.report.id))}
           />
         )}
-        <Button label="Different problem, submit new" variant="secondary" onPress={submitAsNew} />
-        <Text style={styles.footerNote}>Not sure? Submit new. LGU staff check every match.</Text>
+        <Button label="Different, submit as new" variant="secondary" onPress={submitAsNew} />
+        <Text style={styles.footerNote}>Not sure? Pick Different. LGU staff check every match.</Text>
       </View>
     </View>
   );
