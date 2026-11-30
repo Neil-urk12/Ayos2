@@ -30,23 +30,28 @@ export function authErrorMessage(error: unknown): string {
 }
 
 /**
- * True for LGU staff: the `staff` custom claim (scripts/set-staff.mjs), or role 'staff' /
- * 'admin' on users/{uid} set in the Firebase console. Mirrors isStaff() in firestore.rules.
+ * Staff: the `staff` custom claim (scripts/set-staff.mjs), or role 'staff' / 'admin' on
+ * users/{uid} set in the Firebase console. Admin: role 'admin'. Mirrors isStaff() and
+ * isAdmin() in firestore.rules.
  */
-async function hasStaffAccess(user: User, forceRefresh = false): Promise<boolean> {
+async function accessOf(user: User, forceRefresh = false) {
 	const token = await user.getIdTokenResult(forceRefresh).catch(() => null);
-	if (token?.claims.staff === true) return true;
 	const profile = await getDoc(doc(db, 'users', user.uid)).catch(() => null);
 	const role = profile?.exists() ? profile.data().role : undefined;
-	return role === 'staff' || role === 'admin';
+	return {
+		staff: token?.claims.staff === true || role === 'staff' || role === 'admin',
+		admin: role === 'admin'
+	};
 }
 
 /**
- * Staff session; see hasStaffAccess for who counts as staff.
+ * Staff session; see accessOf for who counts as staff and admin.
  */
 class StaffAuth {
 	user = $state<User | null>(null);
 	isStaff = $state(false);
+	/** LGU admin: may edit tips and priority weights. */
+	isAdmin = $state(false);
 	/** False until Firebase has restored (or ruled out) a saved session. */
 	ready = $state(false);
 
@@ -59,11 +64,12 @@ class StaffAuth {
 		if (this.#started) return;
 		this.#started = true;
 		onAuthStateChanged(auth, async (next) => {
-			const staff = next ? await hasStaffAccess(next) : false;
+			const access = next ? await accessOf(next) : { staff: false, admin: false };
 			// A later auth change (e.g. sign-out) already ran; don't overwrite it with this one.
 			if (auth.currentUser !== next) return;
 			this.user = next;
-			this.isStaff = staff;
+			this.isStaff = access.staff;
+			this.isAdmin = access.admin;
 			this.ready = true;
 		});
 	}
@@ -71,11 +77,13 @@ class StaffAuth {
 	async signIn(email: string, password: string) {
 		const { user } = await signInWithEmailAndPassword(auth, email.trim(), password);
 		// Force a refresh so a claim granted after the last sign-in is picked up.
-		if (!(await hasStaffAccess(user, true))) {
+		const access = await accessOf(user, true);
+		if (!access.staff) {
 			await firebaseSignOut(auth);
 			throw new Error(NOT_STAFF);
 		}
 		this.isStaff = true;
+		this.isAdmin = access.admin;
 	}
 
 	signOut() {

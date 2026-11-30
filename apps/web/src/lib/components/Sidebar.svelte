@@ -6,7 +6,7 @@
 
 	interface NavItem {
 		label: string;
-		href: '/' | '/duplicates' | '/reports' | '/analytics' | '/weights';
+		href: '/' | '/duplicates' | '/reports' | '/analytics' | '/tips' | '/weights';
 		badge?: number;
 	}
 
@@ -21,6 +21,7 @@
 		{ label: 'Duplicate review', href: '/duplicates', badge: duplicates.totalCount },
 		{ label: 'All reports', href: '/reports' },
 		{ label: 'Analytics', href: '/analytics' },
+		{ label: 'Safety tips', href: '/tips' },
 		{ label: 'Priority weights', href: '/weights' }
 	]);
 
