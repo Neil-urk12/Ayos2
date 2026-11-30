@@ -36,8 +36,9 @@ import {
 } from '../data/reports';
 import { useAuth } from '../data/auth-store';
 import { useReports } from '../data/reports-store';
-import { useCurrentPlace } from '../lib/location';
+import { PINNED_ACCURACY, placeAt, useCurrentPlace, type Place } from '../lib/location';
 import { isOnline, NO_CONNECTION_MESSAGE } from '../lib/network';
+import { openPinPicker, useOnPinPicked } from '../lib/pin-picker';
 
 const MAX_PHOTOS = 3;
 
@@ -79,7 +80,7 @@ async function pickPhoto(fromLibrary: boolean): Promise<DraftPhoto | null> {
 
 export default function CreateReportScreen() {
   const insets = useSafeAreaInsets();
-  const { saveDraft, findSimilar, submitNew } = useReports();
+  const { saveDraft, findSimilar, submitNew, userPosition } = useReports();
   const { isGuest } = useAuth();
 
   const [photos, setPhotos] = useState<DraftPhoto[]>([]);
@@ -89,7 +90,22 @@ export default function CreateReportScreen() {
 
   // FR-04: the report's location is the device's GPS fix, read when the form opens.
   const { state: placeState, retry: retryPlace } = useCurrentPlace(!isGuest);
-  const place = placeState.status === 'ready' ? placeState.place : null;
+  const gpsPlace = placeState.status === 'ready' ? placeState.place : null;
+  // FR-04: "or from a pin the user moves on the map". A pinned spot replaces the GPS fix.
+  const [pinned, setPinned] = useState<Place | null>(null);
+  const [pinning, setPinning] = useState(false);
+  useOnPinPicked((position) => {
+    setPinning(true);
+    placeAt(position, PINNED_ACCURACY)
+      .then(setPinned)
+      .finally(() => setPinning(false));
+  });
+  const place = pinned ?? gpsPlace;
+  const movePin = () => openPinPicker(place ?? userPosition);
+  const useGps = () => {
+    setPinned(null);
+    retryPlace();
+  };
 
   // FR-22: every required field is checked on Continue; missing ones are highlighted and
   // nothing is saved. Errors show only after the first Continue, then update as fields fill.
@@ -98,17 +114,23 @@ export default function CreateReportScreen() {
   if (photos.length === 0) missing.photo = 'Add at least one photo.';
   if (category === null) missing.category = 'Choose what the problem is.';
   if (place === null) {
-    missing.location =
-      placeState.status === 'loading'
-        ? 'Wait for your location to load, or tap Try again.'
-        : 'Your location is needed. Turn on location and try again.';
+    missing.location = pinning
+      ? 'Wait for the pinned address to load.'
+      : placeState.status === 'loading'
+        ? 'Wait for your location to load, or tap Move pin to set it on the map.'
+        : 'Turn on location, or tap Set on map to place the pin yourself.';
   }
   if (!description.trim()) missing.description = 'Describe the problem in a few words.';
   const errors = showErrors ? missing : {};
+  // Continue checks the connection first (spec: "Submits while offline" shows "No connection").
+  const [checking, setChecking] = useState(false);
+  const [offline, setOffline] = useState(false);
   const scrollRef = useRef<ScrollViewInstance>(null);
-  const fieldY = useRef<Partial<Record<RequiredField, number>>>({});
+  // Where each required field sits in the form, so Continue can scroll to the first missing one.
+  const [fieldY, setFieldY] = useState<Partial<Record<RequiredField, number>>>({});
   const trackY = (field: RequiredField) => (event: LayoutChangeEvent) => {
-    fieldY.current[field] = event.nativeEvent.layout.y;
+    const y = event.nativeEvent.layout.y;
+    setFieldY((current) => (current[field] === y ? current : { ...current, [field]: y }));
   };
 
   // firebase/firestore.rules refuses report writes from guests, so say so up front.
@@ -164,7 +186,15 @@ export default function CreateReportScreen() {
   };
 
   const send = async () => {
-    if (!category || !place || checking) return;
+    // FR-22: highlight what's missing and don't save; scroll to the first missing field.
+    const firstMissing = REQUIRED_FIELDS.find((field) => missing[field]);
+    if (firstMissing || !category || !place) {
+      setShowErrors(true);
+      const y = firstMissing ? fieldY[firstMissing] : undefined;
+      if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 16), animated: true });
+      return;
+    }
+    if (checking) return;
     setOffline(false);
     // Offline, keep everything on the form and say so instead of saving (spec: "No connection").
     setChecking(true);
@@ -310,7 +340,30 @@ export default function CreateReportScreen() {
                 coordinate={place ? { latitude: place.latitude, longitude: place.longitude } : null}
               />
               <View style={styles.locationRow} accessibilityLiveRegion="polite">
-                {placeState.status === 'loading' ? (
+                {pinning ? (
+                  <>
+                    <ActivityIndicator color={colors.primary} />
+                    <Text style={[styles.locationMeta, styles.locationText]}>
+                      Getting the pinned address…
+                    </Text>
+                  </>
+                ) : pinned ? (
+                  <>
+                    <View style={styles.locationText}>
+                      <Text style={styles.locationName}>
+                        {pinned.street}, {pinned.area}
+                      </Text>
+                      <Text style={styles.locationMeta}>Pinned on the map</Text>
+                    </View>
+                    <Button
+                      label="Use GPS"
+                      variant="secondary"
+                      size="md"
+                      onPress={useGps}
+                      style={styles.adjust}
+                    />
+                  </>
+                ) : placeState.status === 'loading' ? (
                   <>
                     <ActivityIndicator color={colors.primary} />
                     <Text style={[styles.locationMeta, styles.locationText]}>
@@ -353,8 +406,8 @@ export default function CreateReportScreen() {
                       </Text>
                       <Text style={styles.locationMeta}>
                         {placeState.status === 'denied'
-                          ? 'Allow location so the LGU knows where the problem is.'
-                          : 'Turn on location services and try again.'}
+                          ? 'Allow location, or set the spot on the map below.'
+                          : 'Turn on location services, or set the spot on the map below.'}
                       </Text>
                     </View>
                     <Button
@@ -370,6 +423,16 @@ export default function CreateReportScreen() {
                     />
                   </>
                 )}
+              </View>
+              <View style={styles.pinRow}>
+                <Button
+                  label={place ? 'Move pin on the map' : 'Set on map'}
+                  variant="secondary"
+                  size="md"
+                  onPress={movePin}
+                  disabled={pinning}
+                  style={styles.pinButton}
+                />
               </View>
             </View>
             <FieldError text={errors.location} />
@@ -412,7 +475,12 @@ export default function CreateReportScreen() {
           {showErrors && Object.keys(missing).length > 0 ? (
             <FormMessage tone="error" text="Fill in the highlighted fields to continue." />
           ) : null}
-          <Button label="Continue" onPress={send} />
+          {offline ? <FormMessage tone="error" text={NO_CONNECTION_MESSAGE} /> : null}
+          <Button
+            label={checking ? 'Checking connection…' : 'Continue'}
+            onPress={send}
+            disabled={checking}
+          />
         </View>
       </KeyboardAvoidingView>
     </View>
@@ -538,6 +606,11 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   categoryTextSelected: { fontFamily: fonts.semibold, color: '#1E3A8A' },
+  pinRow: {
+    paddingHorizontal: 14,
+    paddingBottom: 14,
+  },
+  pinButton: { alignSelf: 'stretch' },
   locationCard: {
     borderRadius: radius.lg,
     borderWidth: 1,

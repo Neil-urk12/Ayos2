@@ -141,18 +141,18 @@ export default function DuplicateCheckScreen() {
           />
         ) : (
           <Button
-            label={checking ? 'Checking connection…' : 'Same problem, add my report'}
+            label={checking ? 'Checking connection…' : 'Looks the same, add my report'}
             onPress={() => sendIfOnline(() => joinExisting(match.report.id))}
             disabled={checking}
           />
         )}
         <Button
-          label="Different problem, submit new"
+          label="Different, submit as new"
           variant="secondary"
           onPress={submitAsNew}
           disabled={checking}
         />
-        <Text style={styles.footerNote}>Not sure? Submit new. LGU staff check every match.</Text>
+        <Text style={styles.footerNote}>Not sure? Pick Different. LGU staff check every match.</Text>
       </View>
     </View>
   );

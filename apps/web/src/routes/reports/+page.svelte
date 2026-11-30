@@ -113,7 +113,9 @@
 						>
 							<td class="col-code">
 								<div class="code-text">{rep.code}</div>
-								<div class="gps-text">GPS {rep.gpsAccuracy}</div>
+								<div class="gps-text">
+									{rep.gpsAccuracy === 'Pinned on map' ? rep.gpsAccuracy : `GPS ${rep.gpsAccuracy}`}
+								</div>
 							</td>
 							<td>
 								<div class="summary-text">{rep.summary}</div>

@@ -73,6 +73,7 @@ function RootNavigator() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="create-report" />
           <Stack.Screen name="duplicate-check" />
+          <Stack.Screen name="pick-location" />
           <Stack.Screen name="report/[id]" />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn} redirectTo="/map">
