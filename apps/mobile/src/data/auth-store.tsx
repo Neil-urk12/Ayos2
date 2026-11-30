@@ -13,7 +13,7 @@ import {
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { auth } from '../lib/firebase';
-import { STAFF_ACCOUNT_CODE, STAFF_ACCOUNT_MESSAGE } from '../lib/firebase/auth-errors';
+import { lguAccountError } from '../lib/firebase/auth-errors';
 import {
   createUserProfile,
   getUserRole,
@@ -71,17 +71,22 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-const isStaffRole = (role: string | null | undefined) => role === 'staff' || role === 'admin';
+type LguAccount = 'admin' | 'staff';
+
+/** 'admin' or 'staff' for an LGU role on users/{uid}, else null (a road user). */
+const lguRole = (role: string | null | undefined): LguAccount | null =>
+  role === 'admin' ? 'admin' : role === 'staff' ? 'staff' : null;
 
 /**
- * LGU staff and admins work on the web dashboard only, not the resident app. Same test as the
- * dashboard and isStaff() in firebase/firestore.rules: the `staff` custom claim, or role
- * 'staff' / 'admin' on users/{uid}.
+ * LGU staff and admins work on the web dashboard only; the mobile app is for road users. Same
+ * test as the dashboard and isStaff() / isAdmin() in firebase/firestore.rules: role 'admin' on
+ * users/{uid} is an admin; role 'staff' or the `staff` custom claim is staff. Null for a road user.
  */
-async function isStaffAccount(user: User, forceRefresh: boolean) {
+async function lguAccountOf(user: User, forceRefresh: boolean): Promise<LguAccount | null> {
+  const role = lguRole(await getUserRole(user.uid));
+  if (role) return role;
   const token = await user.getIdTokenResult(forceRefresh).catch(() => null);
-  if (token?.claims.staff === true) return true;
-  return isStaffRole(await getUserRole(user.uid));
+  return token?.claims.staff === true ? 'staff' : null;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -124,19 +129,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // A staff session restored from before this check existed, or an account made staff later:
   // sign it out here too. signIn already checks new sign-ins.
-  const staffProfile = isStaffRole(profile?.role);
+  const profileAccount = lguRole(profile?.role);
+  const staffProfile = profileAccount !== null;
   useEffect(() => {
     if (!user || user.isAnonymous || signingUp || checkingAccess) return;
     let cancelled = false;
-    (staffProfile ? Promise.resolve(true) : isStaffAccount(user, false)).then((staff) => {
-      if (cancelled || !staff || auth.currentUser !== user) return;
-      setAccessNotice(STAFF_ACCOUNT_MESSAGE);
-      firebaseSignOut(auth).catch(() => undefined);
-    });
+    (profileAccount ? Promise.resolve(profileAccount) : lguAccountOf(user, false)).then(
+      (account) => {
+        if (cancelled || !account || auth.currentUser !== user) return;
+        setAccessNotice(lguAccountError[account].message);
+        firebaseSignOut(auth).catch(() => undefined);
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [user, signingUp, checkingAccess, staffProfile]);
+  }, [user, signingUp, checkingAccess, profileAccount]);
 
   // This phone's FCM token, saved on the signed-in user's profile so they get status updates.
   const pushToken = useRef<{ uid: string; token: string } | null>(null);
@@ -174,9 +182,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           password,
         );
         // Force a token refresh so a staff claim granted since the last sign-in is seen.
-        if (await isStaffAccount(signedInUser, true)) {
+        const account = await lguAccountOf(signedInUser, true);
+        if (account) {
           await firebaseSignOut(auth).catch(() => undefined);
-          throw new FirebaseError(STAFF_ACCOUNT_CODE, STAFF_ACCOUNT_MESSAGE);
+          const { code, message } = lguAccountError[account];
+          throw new FirebaseError(code, message);
         }
       } finally {
         setCheckingAccess(false);

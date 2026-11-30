@@ -1,12 +1,25 @@
 import { FirebaseError } from 'firebase/app';
 
-/** Thrown by signIn for LGU staff / admin accounts, which use the web dashboard instead. */
+/**
+ * Thrown by signIn for LGU staff and admin accounts, which use the web dashboard instead.
+ * The mobile app is for road users only.
+ */
 export const STAFF_ACCOUNT_CODE = 'auth/staff-account';
 export const STAFF_ACCOUNT_MESSAGE =
-  'This is an LGU staff account. Staff use the AYOS web dashboard, so please sign in there instead.';
+  'This is a staff account. The mobile app is for road users only. Please access your staff account on the AYOS web dashboard.';
+export const ADMIN_ACCOUNT_CODE = 'auth/admin-account';
+export const ADMIN_ACCOUNT_MESSAGE =
+  'This is an admin account. The mobile app is for road users only. Please access your admin account on the AYOS web dashboard.';
+
+/** The sign-in error and message for each LGU account kind. */
+export const lguAccountError = {
+  staff: { code: STAFF_ACCOUNT_CODE, message: STAFF_ACCOUNT_MESSAGE },
+  admin: { code: ADMIN_ACCOUNT_CODE, message: ADMIN_ACCOUNT_MESSAGE },
+} as const;
 
 const messages: Record<string, string> = {
   [STAFF_ACCOUNT_CODE]: STAFF_ACCOUNT_MESSAGE,
+  [ADMIN_ACCOUNT_CODE]: ADMIN_ACCOUNT_MESSAGE,
   'auth/invalid-email': 'Enter a valid email address.',
   'auth/missing-email': 'Enter your email address.',
   'auth/missing-password': 'Enter your password.',

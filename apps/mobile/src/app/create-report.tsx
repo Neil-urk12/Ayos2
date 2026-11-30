@@ -1,12 +1,14 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Linking,
+  type LayoutChangeEvent,
+  type ScrollViewInstance,
   Platform,
   Pressable,
   ScrollView,
@@ -38,6 +40,10 @@ import { useCurrentPlace } from '../lib/location';
 import { isOnline, NO_CONNECTION_MESSAGE } from '../lib/network';
 
 const MAX_PHOTOS = 3;
+
+/** In the order they appear, so Continue scrolls to the first missing one. */
+const REQUIRED_FIELDS = ['photo', 'category', 'location', 'description'] as const;
+type RequiredField = (typeof REQUIRED_FIELDS)[number];
 
 // Photos are shrunk again before saving (lib/firebase/photos.ts), so full quality isn't needed.
 const PICKER_OPTIONS: ImagePicker.ImagePickerOptions = {
@@ -85,9 +91,25 @@ export default function CreateReportScreen() {
   const { state: placeState, retry: retryPlace } = useCurrentPlace(!isGuest);
   const place = placeState.status === 'ready' ? placeState.place : null;
 
-  const canSend = photos.length > 0 && category !== null && place !== null;
-  const [checking, setChecking] = useState(false);
-  const [offline, setOffline] = useState(false);
+  // FR-22: every required field is checked on Continue; missing ones are highlighted and
+  // nothing is saved. Errors show only after the first Continue, then update as fields fill.
+  const [showErrors, setShowErrors] = useState(false);
+  const missing: Partial<Record<RequiredField, string>> = {};
+  if (photos.length === 0) missing.photo = 'Add at least one photo.';
+  if (category === null) missing.category = 'Choose what the problem is.';
+  if (place === null) {
+    missing.location =
+      placeState.status === 'loading'
+        ? 'Wait for your location to load, or tap Try again.'
+        : 'Your location is needed. Turn on location and try again.';
+  }
+  if (!description.trim()) missing.description = 'Describe the problem in a few words.';
+  const errors = showErrors ? missing : {};
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const fieldY = useRef<Partial<Record<RequiredField, number>>>({});
+  const trackY = (field: RequiredField) => (event: LayoutChangeEvent) => {
+    fieldY.current[field] = event.nativeEvent.layout.y;
+  };
 
   // firebase/firestore.rules refuses report writes from guests, so say so up front.
   if (isGuest) {
@@ -154,7 +176,7 @@ export default function CreateReportScreen() {
     }
     const draft: ReportDraft = {
       category,
-      description,
+      description: description.trim(),
       danger,
       street: place.street,
       area: place.area,
@@ -184,7 +206,11 @@ export default function CreateReportScreen() {
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+        >
           {/* FR-14: safe-reporting reminder, before anything else on the form. */}
           <View style={styles.safety} accessibilityRole="alert">
             <Icon name="shield" size={22} color={colors.primary} />
@@ -196,8 +222,10 @@ export default function CreateReportScreen() {
             </View>
           </View>
 
-          <View style={styles.field}>
-            <FieldLabel required>Photo</FieldLabel>
+          <View style={styles.field} onLayout={trackY('photo')}>
+            <FieldLabel required invalid={!!errors.photo}>
+              Photo
+            </FieldLabel>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -225,7 +253,11 @@ export default function CreateReportScreen() {
                   accessibilityRole="button"
                   accessibilityLabel={photos.length === 0 ? 'Add a photo' : 'Add another angle'}
                   onPress={choosePhotoSource}
-                  style={({ pressed }) => [styles.addPhoto, pressed && styles.pressed]}
+                  style={({ pressed }) => [
+                    styles.addPhoto,
+                    errors.photo && styles.invalidDashed,
+                    pressed && styles.pressed,
+                  ]}
                 >
                   <Icon name="camera" size={26} color={colors.textSecondary} />
                   <Text style={styles.addPhotoText}>
@@ -234,13 +266,16 @@ export default function CreateReportScreen() {
                 </Pressable>
               )}
             </ScrollView>
+            <FieldError text={errors.photo} />
             <Text style={styles.hint}>
               Avoid faces and plate numbers. Up to 3 photos. Tap a photo to remove it.
             </Text>
           </View>
 
-          <View style={styles.field}>
-            <FieldLabel required>What&apos;s the problem?</FieldLabel>
+          <View style={styles.field} onLayout={trackY('category')}>
+            <FieldLabel required invalid={!!errors.category}>
+              What&apos;s the problem?
+            </FieldLabel>
             <View style={styles.categories} accessibilityRole="radiogroup">
               {categoryOrder.map((option) => {
                 const selected = category === option;
@@ -250,7 +285,11 @@ export default function CreateReportScreen() {
                     accessibilityRole="radio"
                     accessibilityState={{ checked: selected }}
                     onPress={() => setCategory(option)}
-                    style={[styles.category, selected && styles.categorySelected]}
+                    style={[
+                      styles.category,
+                      errors.category && styles.invalid,
+                      selected && styles.categorySelected,
+                    ]}
                   >
                     <Text style={[styles.categoryText, selected && styles.categoryTextSelected]}>
                       {categoryLabels[option]}
@@ -259,11 +298,14 @@ export default function CreateReportScreen() {
                 );
               })}
             </View>
+            <FieldError text={errors.category} />
           </View>
 
-          <View style={styles.field}>
-            <FieldLabel required>Location</FieldLabel>
-            <View style={styles.locationCard}>
+          <View style={styles.field} onLayout={trackY('location')}>
+            <FieldLabel required invalid={!!errors.location}>
+              Location
+            </FieldLabel>
+            <View style={[styles.locationCard, errors.location && styles.invalid]}>
               <PlacePreview
                 coordinate={place ? { latitude: place.latitude, longitude: place.longitude } : null}
               />
@@ -330,10 +372,13 @@ export default function CreateReportScreen() {
                 )}
               </View>
             </View>
+            <FieldError text={errors.location} />
           </View>
 
-          <View style={styles.field}>
-            <FieldLabel>Short description</FieldLabel>
+          <View style={styles.field} onLayout={trackY('description')}>
+            <FieldLabel required invalid={!!errors.description}>
+              Short description
+            </FieldLabel>
             <TextInput
               value={description}
               onChangeText={setDescription}
@@ -342,8 +387,9 @@ export default function CreateReportScreen() {
               accessibilityLabel="Short description"
               multiline
               maxLength={280}
-              style={styles.description}
+              style={[styles.description, errors.description && styles.invalid]}
             />
+            <FieldError text={errors.description} />
           </View>
 
           <View style={styles.dangerCard}>
@@ -363,24 +409,41 @@ export default function CreateReportScreen() {
         </ScrollView>
 
         <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-          {offline ? <FormMessage tone="error" text={NO_CONNECTION_MESSAGE} /> : null}
-          <Button
-            label={checking ? 'Checking connection…' : 'Send report'}
-            onPress={send}
-            disabled={!canSend || checking}
-          />
+          {showErrors && Object.keys(missing).length > 0 ? (
+            <FormMessage tone="error" text="Fill in the highlighted fields to continue." />
+          ) : null}
+          <Button label="Continue" onPress={send} />
         </View>
       </KeyboardAvoidingView>
     </View>
   );
 }
 
-function FieldLabel({ children, required }: { children: string; required?: boolean }) {
+function FieldLabel({
+  children,
+  required,
+  invalid,
+}: {
+  children: string;
+  required?: boolean;
+  invalid?: boolean;
+}) {
   return (
-    <Text style={styles.label}>
+    <Text style={[styles.label, invalid && styles.labelInvalid]}>
       {children}
       {required ? <Text style={styles.required}> *</Text> : null}
     </Text>
+  );
+}
+
+/** Why a required field is missing, shown under it (FR-22). */
+function FieldError({ text }: { text?: string }) {
+  if (!text) return null;
+  return (
+    <View style={styles.fieldError} accessibilityRole="alert" accessibilityLiveRegion="polite">
+      <Icon name="alert" size={15} color={colors.danger} />
+      <Text style={styles.fieldErrorText}>{text}</Text>
+    </View>
   );
 }
 
@@ -406,6 +469,11 @@ const styles = StyleSheet.create({
   field: { gap: 10 },
   label: { ...type.label, fontSize: 16 },
   required: { color: colors.danger },
+  labelInvalid: { color: colors.danger },
+  invalid: { borderColor: colors.danger, borderWidth: 1.5 },
+  invalidDashed: { borderColor: colors.danger },
+  fieldError: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  fieldErrorText: { ...type.small, fontSize: 13.5, color: colors.danger, flex: 1 },
   photos: { gap: 10 },
   photo: {
     width: PHOTO_WIDTH,
