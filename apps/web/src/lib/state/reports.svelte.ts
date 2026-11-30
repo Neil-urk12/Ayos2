@@ -40,6 +40,8 @@ export interface ReportDoc {
 	/** GPS position from the mobile app (FR-04); missing on reports from before GPS. */
 	location?: { latitude: number; longitude: number };
 	accuracy?: number;
+	/** 240 px JPEG data URI of the reporter's first photo, set by the mobile app. */
+	thumbnail?: string;
 	createdAt: Date;
 
 	// Staff fields. The *On/*At strings are what the mobile app shows as-is.
