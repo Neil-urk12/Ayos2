@@ -7,6 +7,7 @@ import { photos } from './photos.svelte.ts';
 import {
 	categoryLabels,
 	DAY_MS,
+	manualCheckReason,
 	reportDistance,
 	reportRef,
 	reports,
@@ -53,6 +54,8 @@ export interface DuplicateSuggestion {
 		badge: string;
 		/** null until report photos are uploaded and compared. */
 		imageSimilarity: number | null;
+		/** Why the photos weren't compared (analysis failed or timed out), or null. */
+		manualCheck: string | null;
 		distanceMeters: number;
 		maxRadiusMeters: number;
 		timeGapDays: number;
@@ -124,6 +127,7 @@ function buildSuggestion(
 		metrics: {
 			badge: group.status === 'resolved' ? 'Possible recurrence' : 'Likely duplicate',
 			imageSimilarity,
+			manualCheck: manualCheckReason(report, reports.now),
 			distanceMeters: Math.round(distance),
 			maxRadiusMeters: settings.current.duplicates.radiusMeters,
 			timeGapDays: gapDays,

@@ -15,6 +15,7 @@ import {
 	DAY_MS,
 	formatDay,
 	formatDayTime,
+	manualCheckReason,
 	reportRef,
 	reports,
 	statusLabels,
@@ -53,6 +54,8 @@ export interface IssueGroup {
 	severityScore: number; // 1–5
 	severitySelect: string;
 	safetyImpact: string;
+	/** Reports in the group whose photo check failed or timed out, with the reason. */
+	manualChecks: { id: string; reason: string }[];
 	residentUpdate: string;
 	reportItems: GroupReportItem[];
 }
@@ -129,6 +132,10 @@ function buildGroup(lead: ReportDoc, drafts: Record<string, string>, now: number
 		severityScore: severity,
 		severitySelect: severityOptions[severity] ?? severityOptions[DEFAULT_SEVERITY],
 		safetyImpact,
+		manualChecks: members.flatMap((m) => {
+			const reason = manualCheckReason(m, now);
+			return reason ? [{ id: m.id, reason }] : [];
+		}),
 		residentUpdate: drafts[lead.id] ?? lead.statusNote ?? '',
 		reportItems: [
 			{
@@ -167,7 +174,7 @@ class QueueState {
 
 	/** Every issue group: reports that aren't merged into another one. */
 	items = $derived.by(() => {
-		const now = Date.now();
+		const now = reports.now;
 		return reports.docs.filter((d) => !d.mergedInto).map((d) => buildGroup(d, this.drafts, now));
 	});
 
@@ -396,6 +403,26 @@ class QueueState {
 		} catch (error) {
 			this.feedback = `Couldn't restore ${issueId}: ${errorText(error)}`;
 			return false;
+		}
+	}
+
+	/** Clears "Needs manual check": staff looked at the group's flagged photos themselves. */
+	async markPhotosChecked(issueId: string) {
+		const issue = this.items.find((i) => i.id === issueId);
+		if (!issue || issue.manualChecks.length === 0) return;
+		const batch = writeBatch(db);
+		for (const { id } of issue.manualChecks) {
+			batch.update(reportRef(id), {
+				'imageAnalysis.status': 'checked',
+				'imageAnalysis.checkedBy': staff.user?.uid ?? '',
+				'imageAnalysis.updatedAt': serverTimestamp()
+			});
+		}
+		try {
+			await batch.commit();
+			this.feedback = `Marked the photos on ${issueId} as checked.`;
+		} catch (error) {
+			this.feedback = `Couldn't mark the photos as checked: ${errorText(error)}`;
 		}
 	}
 
