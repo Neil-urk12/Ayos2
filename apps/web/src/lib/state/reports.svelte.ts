@@ -49,6 +49,8 @@ export interface ReportDoc {
 	/** When the report was first verified, for the time-to-verify KPI. */
 	verifiedAtTs?: Date;
 	resolvedOn?: string;
+	/** When staff marked it resolved, for the time-to-resolve KPI. */
+	resolvedAtTs?: Date;
 	awaitingConfirmation?: boolean;
 	/** 1–5, set by staff on the issue page. */
 	severity?: number;
@@ -126,7 +128,7 @@ const toDate = (value: unknown): Date | undefined =>
 
 function toReportDoc(id: string, data: DocumentData): ReportDoc {
 	return {
-		...(data as Omit<ReportDoc, 'id' | 'createdAt' | 'verifiedAtTs'>),
+		...(data as Omit<ReportDoc, 'id' | 'createdAt' | 'verifiedAtTs' | 'resolvedAtTs'>),
 		id,
 		reportCount: data.reportCount ?? 1,
 		map: data.map ?? { x: 0.5, y: 0.5 },
@@ -138,7 +140,8 @@ function toReportDoc(id: string, data: DocumentData): ReportDoc {
 					}
 				: undefined,
 		createdAt: toDate(data.createdAt) ?? new Date(),
-		verifiedAtTs: toDate(data.verifiedAtTs)
+		verifiedAtTs: toDate(data.verifiedAtTs),
+		resolvedAtTs: toDate(data.resolvedAtTs)
 	};
 }
 
