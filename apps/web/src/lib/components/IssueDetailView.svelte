@@ -62,6 +62,26 @@
 	</div>
 </div>
 
+{#if issue.unreviewedFixed > 0}
+	<div class="fixed-banner" role="alert">
+		<div>
+			<strong>Residents say it looks fixed.</strong>
+			{issue.unreviewedFixed}
+			{issue.unreviewedFixed === 1 ? 'resident' : 'residents'} answered “Looks fixed” since this was
+			last reviewed ({issue.confirmFixed} fixed · {issue.confirmStillThere} still there in total). Check the
+			site, then resolve it or keep it open.
+		</div>
+		<div class="banner-actions">
+			<button type="button" class="btn-outline" onclick={() => queue.setStatus(issue.id, 'Resolved')}>
+				Mark resolved
+			</button>
+			<button type="button" class="btn-outline" onclick={() => queue.dismissLooksFixed(issue.id)}>
+				Still broken, keep open
+			</button>
+		</div>
+	</div>
+{/if}
+
 {#if issue.manualChecks.length > 0}
 	<div class="manual-banner" role="alert">
 		<div>
@@ -125,6 +145,25 @@
 					{/each}
 				</div>
 			{/if}
+		</section>
+
+		<section class="panel" aria-label="Resident confirmations">
+			<div class="panel-head-row">
+				<h2>Is it still there?</h2>
+				<span class="muted-note">One answer per resident</span>
+			</div>
+			<div class="confirm-counts">
+				<div class="confirm-stat">
+					<span class="confirm-num">{issue.confirmStillThere}</span>
+					<span class="confirm-label">Still there</span>
+				</div>
+				<div class="confirm-stat" class:flagged={issue.unreviewedFixed > 0}>
+					<span class="confirm-num">{issue.confirmFixed}</span>
+					<span class="confirm-label">
+						Looks fixed{issue.unreviewedFixed > 0 ? ` · ${issue.unreviewedFixed} new` : ''}
+					</span>
+				</div>
+			</div>
 		</section>
 
 		<section class="panel" aria-label="Reports in this group">
@@ -309,6 +348,57 @@
 
 	.remove-wrap {
 		margin-bottom: 16px;
+	}
+
+	.fixed-banner {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 12px;
+		background: #ecfdf5;
+		border: 1px solid #a7f3d0;
+		color: #065f46;
+		padding: 10px 14px;
+		border-radius: 7px;
+		font-size: 0.8rem;
+		margin-bottom: 14px;
+	}
+
+	.banner-actions {
+		display: flex;
+		gap: 6px;
+		flex-shrink: 0;
+	}
+
+	.confirm-counts {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 10px;
+	}
+
+	.confirm-stat {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		padding: 10px 12px;
+		border: 1px solid #e2e8f0;
+		border-radius: 7px;
+	}
+
+	.confirm-stat.flagged {
+		border-color: #a7f3d0;
+		background: #ecfdf5;
+	}
+
+	.confirm-num {
+		font-size: 1.3rem;
+		font-weight: 700;
+		color: #0f172a;
+	}
+
+	.confirm-label {
+		font-size: 0.74rem;
+		color: #64748b;
 	}
 
 	.manual-banner {

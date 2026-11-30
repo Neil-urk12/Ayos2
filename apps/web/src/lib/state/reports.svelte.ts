@@ -78,6 +78,11 @@ export interface ReportDoc {
 	recurrenceOf?: string;
 	/** Photo similarity (0–1) to each nearby group, keyed by group id, from on_report_created. */
 	imageScores?: Record<string, number>;
+	/** "Is it still there?" answers from residents (FR-11), counted on the group's lead. */
+	confirmStillThere?: number;
+	confirmFixed?: number;
+	/** confirmFixed when staff last reviewed the "Looks fixed" answers; newer ones flag it. */
+	fixReviewedCount?: number;
 	/** How on_report_created's photo check went; 'checked' once staff looked at it by eye. */
 	imageAnalysis?: ImageAnalysis;
 }
