@@ -405,8 +405,7 @@ class QueueState {
 				status: 'removed',
 				statusNote: note,
 				preRemoval: { status: member.status, statusNote: member.statusNote ?? null },
-				removedBy: staff.user?.uid ?? '',
-				awaitingConfirmation: deleteField()
+				removedBy: staff.user?.uid ?? ''
 			});
 		}
 		try {

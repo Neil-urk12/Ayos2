@@ -294,6 +294,10 @@ class DuplicateReviewState {
 					if (fresh.mergedInto)
 						throw new Error(`${reportId} was already merged into ${fresh.mergedInto}.`);
 					const reportCount: number = fresh.reportCount ?? 1;
+					// The children below come from the local copy (a transaction can't query). Every merge
+					// into the report changes its count, so a mismatch means the local list may be stale.
+					if (reportCount !== (reports.byId(reportId)?.reportCount ?? 1))
+						throw new Error(`${reportId} just changed. Try again.`);
 					// The report follows the group's status from now on, so its reporter sees progress.
 					// Its own values are kept in preMerge for unmerge.
 					const patch: Record<string, unknown> = {
