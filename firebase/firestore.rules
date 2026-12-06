@@ -240,7 +240,8 @@ service cloud.firestore {
 
       // reports/{reportId}/supporters/{uid}: one doc per resident who joined the report.
       match /supporters/{uid} {
-        allow read: if signedIn();
+        // Your own, or staff: anyone else could list every report one resident joined, with GPS.
+        allow read: if isOwner(uid) || isStaff();
         // Only alongside the write that earns it: creating the report as its reporter, or
         // joining (reportCount + 1 in the same batch). A bare supporter doc would grant
         // confirm-fix rights without joining.
@@ -284,9 +285,10 @@ service cloud.firestore {
     }
 
     // Collection-group reads of supporters, so the app can list the reports a resident
-    // joined (reports-store.tsx queries supporters where uid == me). Same access as above.
+    // joined (reports-store.tsx queries supporters where uid == me). Same access as above;
+    // checked on the uid field, since that's what the query filters on.
     match /{path=**}/supporters/{uid} {
-      allow read: if signedIn();
+      allow read: if (signedIn() && resource.data.uid == request.auth.uid) || isStaff();
     }
 
     // Everything else is denied by default.

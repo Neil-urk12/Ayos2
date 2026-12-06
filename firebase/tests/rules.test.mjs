@@ -15,6 +15,7 @@ import {
   arrayRemove,
   arrayUnion,
   collection,
+  collectionGroup,
   deleteDoc,
   deleteField,
   doc,
@@ -22,10 +23,12 @@ import {
   getDoc,
   getDocs,
   increment,
+  query,
   runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { ref, uploadBytes } from 'firebase/storage';
@@ -232,6 +235,29 @@ describe('guests', () => {
 
   it('signed-out visitors cannot read reports at all', async () => {
     await assertFails(getDocs(collection(env.unauthenticatedContext().firestore(), 'reports')));
+  });
+});
+
+describe('who joined a report', () => {
+  const joinedBy = (db, uid) =>
+    getDocs(query(collectionGroup(db, 'supporters'), where('uid', '==', uid)));
+
+  it('residents can list the reports they joined', async () => {
+    await assertSucceeds(joinedBy(resident('alice').firestore(), 'alice'));
+  });
+
+  it("guests and other residents cannot list someone else's", async () => {
+    await assertFails(joinedBy(guest().firestore(), 'alice'));
+    await assertFails(joinedBy(resident('bob').firestore(), 'alice'));
+  });
+
+  it('only staff can see who joined a report', async () => {
+    await assertFails(
+      getDocs(collection(guest().firestore(), 'reports', ALICE_REPORT, 'supporters')),
+    );
+    await assertSucceeds(
+      getDocs(collection(claimStaff().firestore(), 'reports', ALICE_REPORT, 'supporters')),
+    );
   });
 });
 
