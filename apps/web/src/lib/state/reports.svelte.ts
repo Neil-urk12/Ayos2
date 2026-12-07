@@ -210,6 +210,9 @@ class ReportsState {
 	/** Starts listening; returns a function that stops. Call once signed in as staff. */
 	start() {
 		const tick = setInterval(() => (this.now = Date.now()), 60_000);
+		// shortcut: loads every report ever filed (thumbnails up to 60 KB each) on every tab; once
+		// opening the dashboard gets slow, listen to open reports plus the last 90 days and load
+		// older ones only on the All reports page.
 		const unsubscribe = onSnapshot(
 			collection(db, 'reports'),
 			(snap) => {
@@ -239,11 +242,25 @@ class ReportsState {
 		return this.docs.find((d) => d.id === id);
 	}
 
-	/** Reports merged into `groupId`, oldest first. */
-	childrenOf(groupId: string) {
-		return this.docs
-			.filter((d) => d.mergedInto === groupId)
-			.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+	/** Merged reports by group id, oldest first. Built once per snapshot, not once per group. */
+	#children = $derived.by(() => {
+		// Rebuilt by the $derived on every change and never mutated after, so it needn't be reactive.
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity
+		const byGroup = new Map<string, ReportDoc[]>();
+		for (const d of this.docs) {
+			if (!d.mergedInto) continue;
+			const list = byGroup.get(d.mergedInto);
+			if (list) list.push(d);
+			else byGroup.set(d.mergedInto, [d]);
+		}
+		for (const list of byGroup.values())
+			list.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+		return byGroup;
+	});
+
+	/** Reports merged into `groupId`, oldest first. Don't mutate the result: it's shared. */
+	childrenOf(groupId: string): readonly ReportDoc[] {
+		return this.#children.get(groupId) ?? [];
 	}
 }
 
