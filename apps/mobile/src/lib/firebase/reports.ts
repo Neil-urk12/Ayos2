@@ -63,10 +63,11 @@ const confirmationRef = (reportId: string, uid: string) =>
 
 const ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-/** Short, readable report ids like "AY-7KQ2MX", used as the Firestore document id. */
+/** Short, readable report ids like "AY-7KQ2MXP4", used as the Firestore document id. */
 export function newReportId() {
   let suffix = '';
-  for (let i = 0; i < 6; i++) {
+  // 8 characters: with 6, two of the first 10,000 reports share an id about 5% of the time.
+  for (let i = 0; i < 8; i++) {
     suffix += ID_ALPHABET[Math.floor(Math.random() * ID_ALPHABET.length)];
   }
   return `AY-${suffix}`;
