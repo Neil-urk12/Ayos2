@@ -1,51 +1,26 @@
-"""Duplicate-match and priority scoring. Pure functions, no Firebase calls, so they're unit-tested.
+"""Distance between reports and the duplicate settings. Pure functions, no Firebase calls, so
+they're unit-tested.
 
-These mirror the staff dashboard so both show the same numbers:
-- match score: apps/web/src/lib/state/duplicates.svelte.ts (matchScore)
-- priority score: apps/web/src/lib/state/queue.svelte.ts (priorityScore, buildGroup)
-- settings defaults: apps/web/src/lib/state/settings.svelte.ts (DEFAULT_SETTINGS)
+Settings defaults match apps/web/src/lib/state/settings.svelte.ts (DEFAULT_SETTINGS).
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Any, Iterable, Mapping
+from typing import Any, Mapping
 
 # Metres covered by the full width/height of the mobile app's neighbourhood map
 # (apps/mobile/src/data/reports.ts MAP_SPAN_METRES). Report positions are map fractions.
 MAP_SPAN_METRES = 3000
-DAY_SECONDS = 86_400
-
-DEFAULT_SEVERITY = 2
-SAFETY_FILL = {"High": 0.9, "Medium": 0.6, "Low": 0.35}
 
 
 @dataclass(frozen=True)
 class DuplicateSettings:
+    """The part of settings/priority.duplicates the photo check needs to pick nearby groups."""
+
     radius_meters: float = 30
     window_days: float = 30
-    threshold: float = 0.75
-    distance_weight: float = 0.6
-    time_weight: float = 0.4
-    # Only used when both reports have photos. Not on the dashboard's weights page yet;
-    # set settings/priority.duplicates.imageWeight in the console to change it.
-    image_weight: float = 0.4
-
-
-@dataclass(frozen=True)
-class PriorityWeights:
-    severity: float = 0.35
-    safety: float = 0.3
-    age: float = 0.15
-    reports: float = 0.2
-
-
-@dataclass(frozen=True)
-class Settings:
-    weights: PriorityWeights = PriorityWeights()
-    duplicates: DuplicateSettings = DuplicateSettings()
 
 
 def _num(value: Any, fallback: float) -> float:
@@ -54,27 +29,13 @@ def _num(value: Any, fallback: float) -> float:
     return float(value)
 
 
-def parse_settings(data: Mapping[str, Any] | None) -> Settings:
+def parse_settings(data: Mapping[str, Any] | None) -> DuplicateSettings:
     """settings/priority, with any missing or invalid field falling back to the default."""
-    data = data or {}
-    w = data.get("weights") or {}
-    d = data.get("duplicates") or {}
-    dw, dd = PriorityWeights(), DuplicateSettings()
-    return Settings(
-        weights=PriorityWeights(
-            severity=_num(w.get("severity"), dw.severity),
-            safety=_num(w.get("safety"), dw.safety),
-            age=_num(w.get("age"), dw.age),
-            reports=_num(w.get("reports"), dw.reports),
-        ),
-        duplicates=DuplicateSettings(
-            radius_meters=_num(d.get("radiusMeters"), dd.radius_meters),
-            window_days=_num(d.get("windowDays"), dd.window_days),
-            threshold=_num(d.get("threshold"), dd.threshold),
-            distance_weight=_num(d.get("distanceWeight"), dd.distance_weight),
-            time_weight=_num(d.get("timeWeight"), dd.time_weight),
-            image_weight=_num(d.get("imageWeight"), dd.image_weight),
-        ),
+    d = (data or {}).get("duplicates") or {}
+    dd = DuplicateSettings()
+    return DuplicateSettings(
+        radius_meters=_num(d.get("radiusMeters"), dd.radius_meters),
+        window_days=_num(d.get("windowDays"), dd.window_days),
     )
 
 
@@ -116,51 +77,3 @@ def report_distance(a: Mapping[str, Any], b: Mapping[str, Any]) -> float:
     if pa and pb:
         return gps_distance(pa, pb)
     return map_distance(a.get("map"), b.get("map"))
-
-
-def gap_days(newer: datetime, older: datetime) -> int:
-    return math.floor((newer - older).total_seconds() / DAY_SECONDS)
-
-
-def match_score(
-    distance: float, days: float, image_similarity: float | None, d: DuplicateSettings
-) -> float:
-    """Combined score, 0–1. Without photos it's the dashboard's distance + time score."""
-    closeness = d.distance_weight * (1 - distance / d.radius_meters)
-    recency = d.time_weight * (1 - days / d.window_days)
-    if image_similarity is None:
-        return closeness + recency
-    total = d.image_weight + d.distance_weight + d.time_weight
-    if total <= 0:
-        return closeness + recency
-    return (d.image_weight * image_similarity + closeness + recency) / total
-
-
-def safety_impact(members: Iterable[Mapping[str, Any]]) -> str:
-    return "High" if any(m.get("danger") for m in members) else "Medium"
-
-
-def priority_score(
-    severity: float, impact: str, age_days: float, count: float, w: PriorityWeights
-) -> int:
-    """Priority score, 0–100. Same formula and bars as the dashboard's priority queue."""
-    raw = 100 * (
-        w.severity * (severity / 5)
-        + w.safety * SAFETY_FILL.get(impact, SAFETY_FILL["Medium"])
-        + w.age * min(1, age_days * 0.07)
-        + w.reports * min(1, count * 0.15)
-    )
-    # JavaScript's Math.round rounds .5 up; Python's round() rounds to even.
-    return math.floor(raw + 0.5)
-
-
-def group_priority(
-    lead: Mapping[str, Any], children: Iterable[Mapping[str, Any]], now: datetime, w: PriorityWeights
-) -> int:
-    """Priority for an issue group: the lead report plus the reports merged into it."""
-    members = [lead, *children]
-    first = min(m["createdAt"] for m in members if m.get("createdAt") is not None)
-    age = max(0, gap_days(now, first))
-    severity = lead.get("severity") or DEFAULT_SEVERITY
-    count = lead.get("reportCount") or 1
-    return priority_score(severity, safety_impact(members), age, count, w)

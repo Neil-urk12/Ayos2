@@ -3,7 +3,7 @@
     pnpm test:functions
 
 Writes two reports of the same pothole (with photos) and one unrelated report, then checks
-that the functions embedded the photos, scored photo similarity, and scored priority.
+that the functions embedded the photos and scored photo similarity.
 """
 
 import base64
@@ -77,7 +77,6 @@ def doc(path):
 
 add_report("AY-GROUP1", "carol", pothole(), NOW - timedelta(days=2))
 wait_for("group photo embedded", lambda: doc("embeddings/AY-GROUP1"))
-wait_for("group priority scored", lambda: (doc("reports/AY-GROUP1") or {}).get("priorityScore"))
 
 add_report(
     "AY-LIGHT1", "dave", streetlight(), NOW - timedelta(days=1), map={"x": 0.4415, "y": 0.53}
@@ -94,10 +93,4 @@ assert "AY-LIGHT1" in scores, scores
 assert scores["AY-LIGHT1"] < scores["AY-GROUP1"], scores
 print("ok   different-looking report scored lower")
 
-before = doc("reports/AY-GROUP1")["priorityScore"]
-db.document("reports/AY-GROUP1").update({"severity": 5})
-wait_for(
-    "priority rescored after severity change",
-    lambda: (doc("reports/AY-GROUP1") or {}).get("priorityScore", before) > before,
-)
 print("All function checks passed.")

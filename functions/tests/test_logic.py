@@ -1,4 +1,4 @@
-"""Unit tests for scoring, embeddings and notification text. Run from functions/ with the venv
+"""Unit tests for distances, embeddings and notification text. Run from functions/ with the venv
 activated (see README.md):
 
     python -m unittest discover -s tests -v
@@ -7,7 +7,7 @@ activated (see README.md):
 import io
 import sys
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -20,7 +20,6 @@ import notify  # noqa: E402
 import scoring  # noqa: E402
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=timezone.utc)
-D = scoring.DuplicateSettings()
 
 
 def report(**overrides):
@@ -37,10 +36,10 @@ def report(**overrides):
 
 class ScoringTest(unittest.TestCase):
     def test_settings_fall_back_to_defaults(self):
-        s = scoring.parse_settings({"weights": {"severity": 0.5, "age": "x"}, "duplicates": None})
-        self.assertEqual(s.weights.severity, 0.5)
-        self.assertEqual(s.weights.age, 0.15)
-        self.assertEqual(s.duplicates.radius_meters, 30)
+        s = scoring.parse_settings({"duplicates": {"radiusMeters": 50, "windowDays": "x"}})
+        self.assertEqual(s.radius_meters, 50)
+        self.assertEqual(s.window_days, 30)
+        self.assertEqual(scoring.parse_settings(None), scoring.DuplicateSettings())
 
     def test_map_distance_in_metres(self):
         self.assertAlmostEqual(scoring.map_distance({"x": 0, "y": 0}, {"x": 0.01, "y": 0}), 30)
@@ -54,30 +53,6 @@ class ScoringTest(unittest.TestCase):
         self.assertAlmostEqual(
             scoring.report_distance(a, report(map={"x": 0.01, "y": 0})), 30, places=5
         )
-
-    def test_match_score_without_photos_matches_dashboard(self):
-        # Dashboard: 0.6 * (1 - 6/30) + 0.4 * (1 - 3/30)
-        self.assertAlmostEqual(scoring.match_score(6, 3, None, D), 0.6 * 0.8 + 0.4 * 0.9)
-
-    def test_image_similarity_moves_the_score(self):
-        same = scoring.match_score(10, 5, 0.95, D)
-        different = scoring.match_score(10, 5, 0.2, D)
-        self.assertGreater(same, D.threshold)
-        self.assertLess(different, D.threshold)
-
-    def test_priority_matches_dashboard_formula(self):
-        w = scoring.PriorityWeights()
-        # 100 * (0.35*2/5 + 0.3*0.6 + 0.15*min(1, 3*0.07) + 0.2*min(1, 2*0.15)) = 41.15 -> 41
-        self.assertEqual(scoring.priority_score(2, "Medium", 3, 2, w), 41)
-        # 100 * (0.35 + 0.3*0.9 + 0.15 + 0.2) = 97
-        self.assertEqual(scoring.priority_score(5, "High", 100, 100, w), 97)
-
-    def test_group_priority_uses_oldest_member_and_any_danger(self):
-        w = scoring.PriorityWeights()
-        lead = report(createdAt=NOW - timedelta(days=3), reportCount=2, severity=4)
-        child = report(createdAt=NOW - timedelta(days=10), danger=True)
-        expected = scoring.priority_score(4, "High", 10, 2, w)
-        self.assertEqual(scoring.group_priority(lead, [child], NOW, w), expected)
 
 
 def jpeg(image: Image.Image) -> bytes:

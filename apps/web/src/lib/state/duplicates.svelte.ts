@@ -69,9 +69,8 @@ export interface DuplicateSuggestion {
 }
 
 /**
- * Combined score, 0–1, with the weights from settings/priority. Same formula as
- * functions/scoring.py match_score: closeness in space and time, plus photo similarity when
- * the photos have been compared.
+ * Combined score, 0–1, with the weights from settings/priority: closeness in space and time,
+ * plus photo similarity when the photos have been compared.
  */
 function matchScore(distance: number, gapDays: number, imageSimilarity: number | null) {
 	const d = settings.current.duplicates;

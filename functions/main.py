@@ -5,8 +5,6 @@
   similarity to each one as imageScores on the report. The staff dashboard combines it with
   distance and time gap to decide what to suggest. imageAnalysis.status on the report says
   how it went (pending, done, failed); a failed or stuck check shows staff "Needs manual check".
-- recalculate_priority* (FR-18): keeps priorityScore (0–100) on each issue group's lead
-  report up to date when the group, the weights or the day changes.
 - notify_reporters (FR-12, FR-20): sends status-change and LGU-update notifications to
   everyone who filed or joined a report, through Firebase Cloud Messaging.
 
@@ -19,11 +17,11 @@ Deploying needs the Blaze plan. Test locally with the emulators (see functions/R
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Any
 
 from firebase_admin import firestore, initialize_app
-from firebase_functions import firestore_fn, options, scheduler_fn
+from firebase_functions import firestore_fn, options
 from google.cloud.firestore_v1 import FieldFilter
 
 import embedding
@@ -47,10 +45,6 @@ EMBEDDINGS = "embeddings"
 # on_report_created's timeout. Must match ANALYSIS_TIMEOUT_MS in apps/web reports.svelte.ts.
 ANALYSIS_TIMEOUT_SEC = 300
 
-# Changes to these on a report can change its group's priority score.
-PRIORITY_FIELDS = ("severity", "reportCount", "status", "danger", "mergedInto", "createdAt")
-
-
 def _db():
     return firestore.client()
 
@@ -60,7 +54,7 @@ def _data(snap: Any) -> dict[str, Any]:
     return (snap.to_dict() or {}) if snap is not None and snap.exists else {}
 
 
-def _settings() -> scoring.Settings:
+def _settings() -> scoring.DuplicateSettings:
     snap = _db().collection("settings").document("priority").get()
     return scoring.parse_settings(snap.to_dict() if snap.exists else None)
 
@@ -124,7 +118,7 @@ def on_report_created(event: firestore_fn.Event[firestore_fn.DocumentSnapshot | 
         return
 
     try:
-        settings = _settings().duplicates
+        settings = _settings()
         # Only reports inside the time window can match, so don't read older ones. The extra day
         # covers the dashboard's gap rounding down; the dashboard applies the exact window.
         oldest = report["createdAt"] - timedelta(days=settings.window_days + 1)
@@ -172,89 +166,6 @@ def _analysis(status: str, error: str | None = None) -> dict[str, Any]:
     if error:
         value["error"] = error
     return value
-
-
-# ---------------------------------------------------------------------------------------------
-# FR-18: priority scores
-# ---------------------------------------------------------------------------------------------
-
-
-def _recalculate_group(lead_id: str, weights: scoring.PriorityWeights, now: datetime) -> None:
-    db = _db()
-    lead_ref = db.collection(REPORTS).document(lead_id)
-    lead_snap = lead_ref.get()
-    if not lead_snap.exists:
-        return
-    lead = lead_snap.to_dict()
-    if lead.get("mergedInto") or lead.get("createdAt") is None:
-        return
-    children = [
-        c.to_dict()
-        for c in db.collection(REPORTS).where(filter=FieldFilter("mergedInto", "==", lead_id)).stream()
-    ]
-    score = scoring.group_priority(lead, children, now, weights)
-    # Only write a change, so this function's own write doesn't trigger another one.
-    if lead.get("priorityScore") != score:
-        lead_ref.update({"priorityScore": score, "priorityUpdatedAt": firestore.SERVER_TIMESTAMP})
-
-
-def _recalculate_all() -> int:
-    db = _db()
-    weights = _settings().weights
-    now = datetime.now(timezone.utc)
-    docs = {snap.id: snap.to_dict() for snap in db.collection(REPORTS).stream()}
-    children: dict[str, list[dict[str, Any]]] = {}
-    for data in docs.values():
-        if data.get("mergedInto"):
-            children.setdefault(data["mergedInto"], []).append(data)
-
-    batch, pending, updated = db.batch(), 0, 0
-    for report_id, lead in docs.items():
-        if lead.get("mergedInto") or lead.get("createdAt") is None:
-            continue
-        score = scoring.group_priority(lead, children.get(report_id, []), now, weights)
-        if lead.get("priorityScore") == score:
-            continue
-        batch.update(
-            db.collection(REPORTS).document(report_id),
-            {"priorityScore": score, "priorityUpdatedAt": firestore.SERVER_TIMESTAMP},
-        )
-        pending += 1
-        updated += 1
-        if pending == 400:  # A batch holds at most 500 writes.
-            batch.commit()
-            batch, pending = db.batch(), 0
-    if pending:
-        batch.commit()
-    return updated
-
-
-@firestore_fn.on_document_written(document="reports/{reportId}")
-def recalculate_priority(event: firestore_fn.Event[firestore_fn.Change | None]) -> None:
-    """Rescores the affected group(s) when a report's severity, count, status or group changes."""
-    before = _data(event.data.before) if event.data else {}
-    after = _data(event.data.after) if event.data else {}
-    if before and after and all(before.get(f) == after.get(f) for f in PRIORITY_FIELDS):
-        return  # Only other fields changed, e.g. this function's own priorityScore write.
-
-    report_id = event.params["reportId"]
-    leads = {after.get("mergedInto") or (report_id if after else None), before.get("mergedInto")}
-    weights = _settings().weights
-    now = datetime.now(timezone.utc)
-    for lead_id in filter(None, leads):
-        _recalculate_group(lead_id, weights, now)
-
-
-@firestore_fn.on_document_written(document="settings/priority")
-def recalculate_priority_on_settings(event: firestore_fn.Event[Any]) -> None:
-    """Admins changed the weights: rescore every group."""
-    log.info("Weights changed; rescored %d groups", _recalculate_all())
-
-
-@scheduler_fn.on_schedule(schedule="every day 00:05", timezone=scheduler_fn.Timezone("Asia/Manila"))
-def recalculate_priority_daily(event: scheduler_fn.ScheduledEvent) -> None:
-    """Age is part of the score, so rescore every group once a day."""
-    log.info("Daily rescore updated %d groups", _recalculate_all())
 
 
 # ---------------------------------------------------------------------------------------------
