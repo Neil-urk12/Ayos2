@@ -147,6 +147,23 @@ class NotifyTest(unittest.TestCase):
     def test_recipients_skip_the_actor_and_duplicates(self):
         self.assertEqual(notify.recipients("alice", ["alice", "bob", "carol"], "carol"), ["alice", "bob"])
 
+    def test_device_tokens_skip_profiles_without_a_token(self):
+        # Real snapshots: their get() raises KeyError on a missing field, unlike a dict.
+        from google.cloud.firestore_v1.document import DocumentSnapshot
+
+        def profile(uid, data, exists=True):
+            return type("Snap", (DocumentSnapshot,), {"id": property(lambda _: uid)})(
+                None, data, exists, None, None, None
+            )
+
+        users = [
+            profile("ios", {"role": "resident"}),  # never saved a token
+            profile("signed-out", {"fcmTokens": []}),
+            profile("gone", None, exists=False),
+            profile("android", {"fcmTokens": ["t1"]}),
+        ]
+        self.assertEqual(notify.device_tokens(users), {"android": ["t1"]})
+
 
 if __name__ == "__main__":
     unittest.main()

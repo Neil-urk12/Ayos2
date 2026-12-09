@@ -193,8 +193,7 @@ def notify_reporters(event: firestore_fn.AuthEvent[firestore_fn.Change | None]) 
         return
 
     users = db.get_all([db.collection(USERS).document(uid) for uid in uids])
-    tokens = {u.id: list(u.get("fcmTokens") or []) for u in users if u.exists}
-    tokens = {uid: t for uid, t in tokens.items() if t}
+    tokens = notify.device_tokens(users)
     if not tokens:
         log.info("No devices to notify for %s", report_id)
         return

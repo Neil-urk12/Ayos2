@@ -72,6 +72,14 @@ def recipients(
     return seen
 
 
+def device_tokens(user_snaps: Iterable[Any]) -> dict[str, list[str]]:
+    """{uid: FCM tokens} from users/{uid} snapshots, leaving out users with none."""
+    # to_dict(), not snap.get(): get() raises KeyError on a profile that never saved a token
+    # (iOS, notifications refused), which would stop the notice for everyone on the report.
+    tokens = {s.id: list((s.to_dict() or {}).get("fcmTokens") or []) for s in user_snaps if s.exists}
+    return {uid: t for uid, t in tokens.items() if t}
+
+
 def send(
     report_id: str, notice: Notice, tokens_by_uid: Mapping[str, list[str]]
 ) -> dict[str, list[str]]:
