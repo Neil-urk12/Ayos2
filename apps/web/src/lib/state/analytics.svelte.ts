@@ -7,7 +7,7 @@ import {
 	type CategoryCode,
 	type ReportDoc
 } from './reports.svelte.ts';
-import { csvCell } from './report-list.svelte.ts';
+import { csvCell, downloadCsv } from './report-list.svelte.ts';
 import { settings } from './settings.svelte.ts';
 
 export type TimeWindow = '7d' | '30d' | '90d';
@@ -241,14 +241,7 @@ class AnalyticsState {
 			c.avgScore,
 			c.verifiedRate
 		]);
-		const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-		const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement('a');
-		a.href = url;
-		a.download = `ayos-analytics-${this.window}.csv`;
-		a.click();
-		URL.revokeObjectURL(url);
+		downloadCsv(`ayos-analytics-${this.window}.csv`, headers, rows);
 	}
 }
 

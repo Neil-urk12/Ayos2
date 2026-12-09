@@ -204,4 +204,21 @@ describe('remove and restore', () => {
 			]).toEqual([id, 'resolved', 'Patched on Monday', true, undefined]);
 		}
 	});
+
+	it('leaving Removed through the status menu puts back the note, not the removal reason', async () => {
+		await waitForLocal('resolved'); // Restored by the test above, note 'Patched on Monday'.
+		expect(await queue.removeIssue('G', 'Not a real pothole')).toBe(true);
+		await waitForLocal('removed');
+		await queue.setStatus('G', 'In progress');
+
+		for (const id of members) {
+			const data = (await adminDb().doc(`reports/${id}`).get()).data()!;
+			expect([id, data.status, data.statusNote, data.preRemoval]).toEqual([
+				id,
+				'in_progress',
+				'Patched on Monday',
+				undefined
+			]);
+		}
+	});
 });

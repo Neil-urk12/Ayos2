@@ -23,7 +23,7 @@ import {
 	type ReportDoc,
 	type StatusCode
 } from './reports.svelte.ts';
-import { csvCell } from './report-list.svelte.ts';
+import { csvCell, downloadCsv } from './report-list.svelte.ts';
 import { settings, type Settings } from './settings.svelte.ts';
 
 export type IssueStatus = 'In progress' | 'Verified' | 'Received' | 'Resolved' | 'Removed';
@@ -282,9 +282,14 @@ class QueueState {
 		const batch = writeBatch(db);
 		for (const member of this.#members(issueId)) {
 			const patch: Record<string, unknown> = { status };
-			// Leaving Removed through the dropdown: drop the saved pre-removal state.
+			// Leaving Removed through the dropdown: put back the note from before the removal (else
+			// residents get the removal reason as the update), then drop the saved state.
 			if (member.status === 'removed') {
-				Object.assign(patch, { preRemoval: deleteField(), removedBy: deleteField() });
+				Object.assign(patch, {
+					statusNote: member.preRemoval?.statusNote ?? deleteField(),
+					preRemoval: deleteField(),
+					removedBy: deleteField()
+				});
 			}
 			if (status !== 'received' && !member.verifiedAt) {
 				patch.verifiedAt = formatDayTime(now);
@@ -524,14 +529,7 @@ class QueueState {
 			item.score,
 			csvCell(item.status)
 		]);
-		const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-		const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement('a');
-		a.href = url;
-		a.download = 'priority-queue.csv';
-		a.click();
-		URL.revokeObjectURL(url);
+		downloadCsv('priority-queue.csv', headers, rows);
 	}
 }
 

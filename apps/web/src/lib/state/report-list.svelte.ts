@@ -76,6 +76,17 @@ export function csvCell(value: string) {
 	return `"${safe.replaceAll('"', '""')}"`;
 }
 
+/** Downloads the rows as a CSV file. Pass resident-written cells through csvCell first. */
+export function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
+	const csv = [headers.join(','), ...rows.map((row) => row.join(','))].join('\n');
+	const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+	const link = document.createElement('a');
+	link.href = url;
+	link.download = filename;
+	link.click();
+	URL.revokeObjectURL(url);
+}
+
 class ReportListState {
 	/** Every report from the live Firestore store, newest first. */
 	items = $derived.by(() => {
@@ -157,14 +168,7 @@ class ReportListState {
 				r.status
 			].map(csvCell)
 		);
-		const csv = [headers.join(','), ...rows.map((row) => row.join(','))].join('\n');
-		const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-		const url = URL.createObjectURL(blob);
-		const link = document.createElement('a');
-		link.href = url;
-		link.download = 'all-reports.csv';
-		link.click();
-		URL.revokeObjectURL(url);
+		downloadCsv('all-reports.csv', headers, rows);
 	}
 }
 

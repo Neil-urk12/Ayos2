@@ -39,13 +39,6 @@
 			<option value="Resolved">Resolved</option>
 			<option value="Removed">Removed</option>
 		</select>
-		<button
-			type="button"
-			class="btn-outline"
-			onclick={() => (queue.feedback = `Crew assignment opened for ${issue.groupCode}.`)}
-		>
-			Assign crew
-		</button>
 		{#if issue.status === 'Removed'}
 			<button type="button" class="btn-outline" onclick={() => queue.restoreIssue(issue.id)}>
 				Restore
