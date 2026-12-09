@@ -40,3 +40,6 @@ Rules and indexes are configured in `firebase.json`. With the Firebase CLI:
 firebase emulators:start                    # local Auth, Firestore, Storage + UI
 firebase deploy --only firestore,storage    # deploy rules and indexes
 ```
+
+Deploy rules before releasing app builds that need them: a Firestore listener the old rules
+refuse stops for good (for example, the mobile app's `settings/priority` radius read).

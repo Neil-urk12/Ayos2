@@ -223,7 +223,9 @@ service cloud.firestore {
       // reports/{reportId}/confirmations/{uid}: one "still there" / "fixed" answer per resident
       // per issue group (FR-11), created with the counter bump above. Answers can't be changed.
       match /confirmations/{uid} {
-        allow read: if signedIn();
+        // Your own, or staff: the doc id is the resident's uid, so listing them would show who
+        // answered what. The app only reads its own (watchConfirmation); counts are on the report.
+        allow read: if isOwner(uid) || isStaff();
         allow create: if isOwner(uid) && isResident()
           && request.resource.data.keys().hasAll(['uid', 'value', 'createdAt'])
           && request.resource.data.keys().hasOnly(['uid', 'value', 'createdAt'])
@@ -267,9 +269,11 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // settings/priority: priority weights and duplicate thresholds used by the dashboard.
+    // settings/priority: priority weights and duplicate thresholds used by the dashboard. The app
+    // reads duplicates.radiusMeters for its "already reported?" check (reports-store.tsx); the doc
+    // holds only weights and thresholds. Any other settings doc stays staff-only.
     match /settings/{settingId} {
-      allow read: if isStaff();
+      allow read: if isStaff() || (signedIn() && settingId == 'priority');
       allow write: if isAdmin();
     }
 

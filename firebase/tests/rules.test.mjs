@@ -730,6 +730,30 @@ describe('still there / fixed confirmations (FR-11)', () => {
     await assertFails(updateDoc(answer, { value: 'still_there' }));
     await assertFails(deleteDoc(answer));
   });
+
+  it('only the resident and staff can read an answer, so nobody can list who answered', async () => {
+    await assertSucceeds(confirmIssue(resident('bob').firestore(), GROUP_REPORT, 'bob', 'fixed'));
+    const answers = (db) => collection(db, 'reports', GROUP_REPORT, 'confirmations');
+    await assertSucceeds(getDoc(doc(answers(resident('bob').firestore()), 'bob')));
+    await assertSucceeds(getDocs(answers(claimStaff().firestore())));
+    await assertFails(getDocs(answers(guest().firestore())));
+    await assertFails(getDocs(answers(resident('alice').firestore())));
+    await assertFails(getDoc(doc(answers(resident('alice').firestore()), 'bob')));
+  });
+});
+
+describe('settings', () => {
+  it('residents and guests can read settings/priority (the duplicate radius), not change it', async () => {
+    for (const db of [resident('alice').firestore(), guest().firestore()]) {
+      await assertSucceeds(getDoc(doc(db, 'settings', 'priority')));
+      await assertFails(setDoc(doc(db, 'settings', 'priority'), { duplicates: { radiusMeters: 500 } }));
+    }
+  });
+
+  it('other settings docs stay staff-only', async () => {
+    await assertFails(getDoc(doc(resident('alice').firestore(), 'settings', 'other')));
+    await assertSucceeds(getDoc(doc(claimStaff().firestore(), 'settings', 'other')));
+  });
 });
 
 describe('report location (FR-04)', () => {
