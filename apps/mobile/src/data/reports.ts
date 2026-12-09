@@ -81,15 +81,10 @@ export const statusLabels: Record<ReportStatus, string> = {
 };
 
 /**
- * The spot the "New report" GPS fix lands on, used for new reports, distances and the
- * duplicate check. shortcut: fixed until the app reads real GPS.
+ * Spot on the map drawing (Gorordo Ave, Lahug) used when there's no GPS fix: the user's place
+ * for distances while location is off, and the position of a report saved without `map`.
  */
-export const draftLocation = {
-  street: 'Gorordo Ave',
-  area: 'Lahug',
-  accuracy: 8,
-  map: { x: 0.44, y: 0.53 },
-};
+export const DEFAULT_MAP_SPOT = { x: 0.44, y: 0.53 };
 
 /** Metres covered by the full width/height of the neighbourhood map. */
 const MAP_SPAN_METRES = 3000;

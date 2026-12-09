@@ -2,7 +2,7 @@ import * as Location from 'expo-location';
 import { distanceBetween, geohashForLocation } from 'geofire-common';
 import { useCallback, useEffect, useState } from 'react';
 
-import { draftLocation } from '../data/reports';
+import { DEFAULT_MAP_SPOT } from '../data/reports';
 
 /**
  * Device GPS (FR-04). Reports store the fix as a Firestore GeoPoint plus a geohash for nearby
@@ -249,5 +249,5 @@ export function useDevicePosition(): { position: LatLng | null; map: { x: number
     };
   }, [granted]);
 
-  return { position, map: position ? toMapPosition(position) : draftLocation.map };
+  return { position, map: position ? toMapPosition(position) : DEFAULT_MAP_SPOT };
 }

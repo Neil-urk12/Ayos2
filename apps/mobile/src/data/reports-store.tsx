@@ -8,6 +8,7 @@ import {
   answerFix,
   confirmIssue,
   createReport,
+  DEFAULT_SIMILAR_RADIUS_METRES,
   joinReport,
   mergedIntoOnServer,
   newReportId,
@@ -15,6 +16,7 @@ import {
   watchJoinedReportIds,
   watchOpenReports,
   watchReportsById,
+  watchSimilarRadius,
   type Confirmation,
   type ReportSnapshot,
 } from '../lib/firebase/reports';
@@ -23,7 +25,7 @@ import { metresBetween, useDevicePosition, type LatLng } from '../lib/location';
 import { useAuth } from './auth-store';
 import {
   categoryLabels,
-  draftLocation,
+  DEFAULT_MAP_SPOT,
   formatAgo,
   formatDay,
   formatTime,
@@ -56,12 +58,6 @@ type ReportsContextValue = {
 
 const ReportsContext = createContext<ReportsContextValue | null>(null);
 
-/**
- * Reports this close to the draft pin, in the same category, count as "already reported?"
- * (FR-10). Same radius as the server-side duplicate check (settings/priority radiusMeters).
- */
-const SIMILAR_RADIUS_METRES = 30;
-
 type Here = { position: LatLng | null; map: { x: number; y: number } };
 
 /** Metres between two places: GPS when both have it, else positions on the map drawing. */
@@ -76,7 +72,7 @@ function distanceBetween(
 
 function toReport(id: string, data: DocumentData, mine: boolean, here: Here): Report {
   const createdAt: Date = data.createdAt?.toDate?.() ?? new Date();
-  const map = data.map ?? draftLocation.map;
+  const map = data.map ?? DEFAULT_MAP_SPOT;
   const location =
     data.location instanceof GeoPoint
       ? { latitude: data.location.latitude, longitude: data.location.longitude }
@@ -144,6 +140,14 @@ export function ReportsProvider({ children }: { children: ReactNode }) {
   const [joined, setJoined] = useState<{ uid: string; ids: Set<string> } | null>(null);
   const [own, setOwn] = useState<{ uid: string; docs: ReportSnapshot[] } | null>(null);
   const [draft, setDraft] = useState<ReportDraft | null>(null);
+  // Reports this close to the draft pin, in the same category, count as "already reported?"
+  // (FR-10): the same radius staff use for duplicates (settings/priority radiusMeters).
+  const [similarRadius, setSimilarRadius] = useState(DEFAULT_SIMILAR_RADIUS_METRES);
+
+  useEffect(() => {
+    if (!uid) return;
+    return watchSimilarRadius(setSimilarRadius);
+  }, [uid]);
 
   useEffect(() => {
     if (!uid) return;
@@ -200,7 +204,7 @@ export function ReportsProvider({ children }: { children: ReactNode }) {
         // Removed reports were taken down as invalid, so they can't be joined either.
         .filter((r) => r.category === d.category && !r.mergedInto && r.status !== 'removed')
         .map((report) => ({ report, distance: distanceBetween(report, d) }))
-        .filter(({ distance }) => distance <= SIMILAR_RADIUS_METRES)
+        .filter(({ distance }) => distance <= similarRadius)
         .sort((a, b) => {
           const aOpen = a.report.status !== 'resolved' ? 0 : 1;
           const bOpen = b.report.status !== 'resolved' ? 0 : 1;

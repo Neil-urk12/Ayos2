@@ -16,4 +16,6 @@ export const collections = {
   confirmations: 'confirmations',
   /** Road safety tips shown on the Safety tips tab. */
   tips: 'tips',
+  /** settings/priority: the dashboard's duplicate radius, read for the "already reported?" check. */
+  settings: 'settings',
 } as const;

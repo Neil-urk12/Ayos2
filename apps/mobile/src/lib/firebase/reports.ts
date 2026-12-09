@@ -165,6 +165,28 @@ export function confirmIssue(groupId: string, uid: string, value: Confirmation) 
   return batch.commit();
 }
 
+/** Used until settings/priority loads, or when it has no valid radius. */
+export const DEFAULT_SIMILAR_RADIUS_METRES = 30;
+
+/**
+ * Calls back with the duplicate radius staff set on the dashboard (settings/priority
+ * duplicates.radiusMeters), so "already reported?" matches what staff are shown (FR-10).
+ */
+export function watchSimilarRadius(onChange: (metres: number) => void): Unsubscribe {
+  return onSnapshot(
+    doc(db, collections.settings, 'priority'),
+    (snap) => {
+      const metres = snap.data()?.duplicates?.radiusMeters;
+      onChange(
+        typeof metres === 'number' && Number.isFinite(metres) && metres > 0
+          ? metres
+          : DEFAULT_SIMILAR_RADIUS_METRES,
+      );
+    },
+    () => onChange(DEFAULT_SIMILAR_RADIUS_METRES),
+  );
+}
+
 /** Calls back with the user's answer for an issue group, or null if they haven't answered. */
 export function watchConfirmation(
   groupId: string,
