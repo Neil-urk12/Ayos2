@@ -25,6 +25,12 @@ import { user } from './auth-schema.ts';
 
 export * from './auth-schema.ts';
 
+/*
+ * Don't rely on the foreign keys below. Turso's docs say they're off by default, and over HTTP each
+ * query may get a new connection, so turning them on doesn't last. The local test database does
+ * enforce them. Check that a row exists, and delete what hangs off it, in the same transaction.
+ */
+
 const timestamp = (name: string) => integer(name, { mode: 'timestamp_ms' });
 const createdAt = (name = 'created_at') =>
   timestamp(name)
