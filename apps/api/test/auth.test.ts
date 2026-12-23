@@ -1,0 +1,177 @@
+import { expect, test } from 'vitest';
+
+import { requireAdmin, requireStaff, requireUser } from '../src/permissions.ts';
+import { cookieOf, DASHBOARD, PASSWORD, testApi } from './harness.ts';
+
+const ana = { email: 'ana@example.com', password: PASSWORD, name: 'Ana Cruz', lgu: 'Cebu City' };
+
+test('signing up creates a resident who can read their profile', async () => {
+  const { call } = await testApi();
+  const signUp = await call('POST', '/api/auth/sign-up/email', {
+    body: { ...ana, email: 'Ana@Example.com', name: '  Ana Cruz ' },
+  });
+  expect(signUp.status).toBe(200);
+
+  const me = await call('GET', '/api/me', { cookie: cookieOf(signUp) });
+  expect(await me.json()).toEqual({
+    id: expect.any(String),
+    name: 'Ana Cruz',
+    email: 'ana@example.com',
+    lgu: 'Cebu City',
+    role: 'resident',
+  });
+});
+
+test('nobody can give themselves a role', async () => {
+  const { call, db, signUp } = await testApi();
+  await call('POST', '/api/auth/sign-up/email', { body: { ...ana, role: 'admin' } });
+  const cookie = await signUp('ben@example.com');
+  await call('POST', '/api/auth/update-user', { cookie, body: { role: 'admin' } });
+  await call('POST', '/api/auth/update-user', { cookie, body: { name: 'Ben', role: 'staff' } });
+
+  const roles = (await db.query.user.findMany()).map((u) => u.role);
+  expect(roles.length).toBeGreaterThan(0);
+  expect(new Set(roles)).toEqual(new Set(['resident']));
+});
+
+test.each([
+  ['no name', { name: '   ' }],
+  ['a long name', { name: 'a'.repeat(101) }],
+  ['no city', { lgu: '' }],
+  ['a missing city', { lgu: undefined }],
+  ['a short password', { password: '1234567' }],
+  ['a bad email', { email: 'ana' }],
+])('sign-up is refused with %s', async (_, wrong) => {
+  const { call, db } = await testApi();
+  const response = await call('POST', '/api/auth/sign-up/email', { body: { ...ana, ...wrong } });
+  expect(response.status).toBeGreaterThanOrEqual(400);
+  expect(response.status).toBeLessThan(500);
+  expect(await db.query.user.findMany()).toEqual([]);
+});
+
+test('residents can change their name and city, within the same limits', async () => {
+  const { call, signUp } = await testApi();
+  const cookie = await signUp(ana.email);
+  const edit = (body: object) => call('POST', '/api/auth/update-user', { cookie, body });
+
+  expect((await edit({ name: 'Ana Reyes', lgu: 'Mandaue City' })).status).toBe(200);
+  expect((await edit({ name: ' ' })).status).toBe(400);
+  expect((await edit({ lgu: 'x'.repeat(101) })).status).toBe(400);
+
+  const me = await (await call('GET', '/api/me', { cookie })).json();
+  expect(me).toMatchObject({ name: 'Ana Reyes', lgu: 'Mandaue City' });
+});
+
+test('a second account can’t use the same email', async () => {
+  const { call, db, signUp } = await testApi();
+  await signUp(ana.email);
+  const again = await call('POST', '/api/auth/sign-up/email', {
+    body: { ...ana, email: 'ANA@example.com' },
+  });
+  expect(again.status).toBe(422);
+  expect(await db.query.user.findMany()).toHaveLength(1);
+});
+
+test('signing in needs the right password, and signing out ends the session', async () => {
+  const { call, signUp } = await testApi();
+  await signUp(ana.email);
+  const signIn = (password: string) =>
+    call('POST', '/api/auth/sign-in/email', { body: { email: ana.email, password } });
+
+  expect((await signIn('wrong password')).status).toBe(401);
+  const cookie = cookieOf(await signIn(PASSWORD));
+  expect((await call('GET', '/api/me', { cookie })).status).toBe(200);
+
+  await call('POST', '/api/auth/sign-out', { cookie, body: {} });
+  expect((await call('GET', '/api/me', { cookie })).status).toBe(401);
+});
+
+test('a reset link changes the password once and signs out other sessions', async () => {
+  const { call, signUp, resetLinks } = await testApi();
+  const oldSession = await signUp(ana.email);
+  const request = (email: string) =>
+    call('POST', '/api/auth/request-password-reset', {
+      body: { email, redirectTo: `${DASHBOARD}/reset-password` },
+    });
+
+  // The same answer whether or not the account exists.
+  const known = await request(ana.email);
+  const unknown = await request('nobody@example.com');
+  expect(await known.json()).toEqual(await unknown.json());
+  expect(resetLinks.map((l) => l.email)).toEqual([ana.email]);
+
+  const token = new URL(resetLinks[0].url).pathname.split('/').at(-1);
+  const reset = () =>
+    call('POST', '/api/auth/reset-password', { body: { newPassword: 'a new password', token } });
+  expect((await reset()).status).toBe(200);
+  expect((await reset()).status).toBe(400);
+
+  expect((await call('GET', '/api/me', { cookie: oldSession })).status).toBe(401);
+  const signIn = (password: string) =>
+    call('POST', '/api/auth/sign-in/email', { body: { email: ana.email, password } });
+  expect((await signIn(PASSWORD)).status).toBe(401);
+  expect((await signIn('a new password')).status).toBe(200);
+});
+
+test('repeated sign-in attempts from one address are limited', async () => {
+  const { call, signUp } = await testApi();
+  await signUp(ana.email);
+  const attempt = (ip: string) =>
+    call('POST', '/api/auth/sign-in/email', { ip, body: { email: ana.email, password: 'guess' } });
+
+  const statuses: number[] = [];
+  for (let i = 0; i < 5; i++) statuses.push((await attempt('203.0.113.7')).status);
+  expect(statuses).toContain(429);
+  expect((await attempt('203.0.113.8')).status).toBe(401);
+});
+
+test('only the dashboard may call the API from a browser', async () => {
+  const { call, signUp } = await testApi();
+  const cookie = await signUp(ana.email);
+  const allowed = await call('GET', '/api/me', { cookie });
+  expect(allowed.headers.get('access-control-allow-origin')).toBe(DASHBOARD);
+  expect(allowed.headers.get('access-control-allow-credentials')).toBe('true');
+
+  const evil = 'https://evil.example';
+  const other = await call('GET', '/api/me', { cookie, origin: evil });
+  expect(other.headers.get('access-control-allow-origin')).toBeNull();
+
+  const change = await call('POST', '/api/auth/update-user', {
+    cookie,
+    origin: evil,
+    body: { name: 'Hacked' },
+  });
+  expect(change.status).toBe(403);
+});
+
+test('each role reaches only what it should, and a role change applies straight away', async () => {
+  const { app, call, signUp, setRole } = await testApi();
+  app.get('/api/test/user', requireUser, (c) => c.text('ok'));
+  app.get('/api/test/staff', requireStaff, (c) => c.text('ok'));
+  app.get('/api/test/admin', requireAdmin, (c) => c.text('ok'));
+  const access = async (cookie?: string) =>
+    Promise.all(
+      ['user', 'staff', 'admin'].map(
+        async (level) => (await call('GET', `/api/test/${level}`, { cookie })).status,
+      ),
+    );
+
+  const resident = await signUp('resident@example.com');
+  expect(await access()).toEqual([401, 401, 401]);
+  expect(await access('better-auth.session_token=made-up')).toEqual([401, 401, 401]);
+  expect(await access(resident)).toEqual([200, 403, 403]);
+  expect(await access(await signUp('staff@example.com', 'staff'))).toEqual([200, 200, 403]);
+  expect(await access(await signUp('admin@example.com', 'admin'))).toEqual([200, 200, 200]);
+
+  await setRole('resident@example.com', 'staff');
+  expect(await access(resident)).toEqual([200, 200, 403]);
+  await setRole('resident@example.com', 'resident');
+  expect(await access(resident)).toEqual([200, 403, 403]);
+});
+
+test('unknown addresses get a JSON 404', async () => {
+  const { call } = await testApi();
+  const response = await call('GET', '/api/nope');
+  expect(response.status).toBe(404);
+  expect(await response.json()).toMatchObject({ code: 'NOT_FOUND' });
+});

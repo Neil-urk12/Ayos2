@@ -1,0 +1,64 @@
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import { HTTPException } from 'hono/http-exception';
+
+import type { Auth, SessionUser } from './auth.ts';
+import type { Database } from './db/client.ts';
+import { requireUser } from './permissions.ts';
+
+/** What requests need from outside. Built by src/index.ts, and by the tests. */
+export type Services = { db: Database; auth: Auth; webOrigins: string[] };
+
+export type AppEnv<Bindings extends object = object> = {
+  Bindings: Bindings;
+  Variables: Services & {
+    /** The signed-in user, or null for guests, who can only read. */
+    user: SessionUser | null;
+  };
+};
+
+export function createApp<Bindings extends object>(services: (env: Bindings) => Services) {
+  const app = new Hono<AppEnv<Bindings>>();
+
+  // New services for every request: a Worker can't reuse one request's connections in another.
+  app.use(async (c, next) => {
+    const { db, auth, webOrigins } = services(c.env);
+    c.set('db', db);
+    c.set('auth', auth);
+    c.set('webOrigins', webOrigins);
+    await next();
+  });
+
+  app.use(
+    cors({
+      origin: (origin, c) => (c.get('webOrigins').includes(origin) ? origin : null),
+      // The dashboard signs in with a cookie.
+      credentials: true,
+    }),
+  );
+
+  app.get('/health', (c) => c.json({ ok: true }));
+
+  app.on(['GET', 'POST'], '/api/auth/*', (c) => c.get('auth').handler(c.req.raw));
+
+  app.use('/api/*', async (c, next) => {
+    const session = await c.get('auth').api.getSession({ headers: c.req.raw.headers });
+    c.set('user', session?.user ?? null);
+    await next();
+  });
+
+  app.get('/api/me', requireUser, (c) => {
+    const { id, name, email, lgu, role } = c.get('user')!;
+    return c.json({ id, name, email, lgu, role });
+  });
+
+  app.notFound((c) => c.json({ code: 'NOT_FOUND', message: 'Not found.' }, 404));
+
+  app.onError((error, c) => {
+    if (error instanceof HTTPException) return error.getResponse();
+    console.error(error);
+    return c.json({ code: 'INTERNAL', message: 'Something went wrong. Please try again.' }, 500);
+  });
+
+  return app;
+}

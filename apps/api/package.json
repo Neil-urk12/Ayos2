@@ -1,0 +1,35 @@
+{
+  "name": "api",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy": "cf deploy",
+    "check": "cf workers types && tsc --noEmit",
+    "lint": "oxlint",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "seed": "node --env-file=.env scripts/seed.ts",
+    "set-role": "node --env-file=.env scripts/set-role.ts"
+  },
+  "dependencies": {
+    "@better-auth/drizzle-adapter": "^1.7.31",
+    "@libsql/client": "^0.18.0",
+    "better-auth": "^1.7.31",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^5.0.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.3",
+    "@types/node": "^24.19.2",
+    "cf": "~1.2.0",
+    "drizzle-kit": "^0.31.11",
+    "typescript": "^6.0.3",
+    "vite": "^8.3.0",
+    "vitest": "^5.1.2"
+  }
+}

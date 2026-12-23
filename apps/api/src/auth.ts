@@ -1,0 +1,84 @@
+import { drizzleAdapter } from '@better-auth/drizzle-adapter';
+import { betterAuth } from 'better-auth';
+import { APIError } from 'better-auth/api';
+import { z } from 'zod';
+
+import type { Database } from './db/client.ts';
+import * as schema from './db/schema.ts';
+import { userRoles } from './domain.ts';
+
+export type AuthOptions = {
+  db: Database;
+  /** Signs sessions. */
+  secret: string;
+  /** This API's own address. */
+  baseURL: string;
+  /** Origins allowed to sign in from a browser. */
+  webOrigins: string[];
+  sendResetLink: (email: string, url: string) => Promise<void> | void;
+};
+
+const required = (label: string) =>
+  z
+    .string()
+    .trim()
+    .min(1, `Enter your ${label}.`)
+    .max(100, `Use at most 100 characters for your ${label}.`);
+
+/** What people may say about themselves, at sign-up and when they edit their profile. */
+const profile = z.object({ name: required('name'), lgu: required('city or municipality') });
+
+function checkProfile<T extends Record<string, unknown>>(data: T, fields: z.ZodType): T {
+  const result = fields.safeParse(data);
+  if (!result.success) {
+    throw new APIError('BAD_REQUEST', {
+      code: 'INVALID_PROFILE',
+      message: result.error.issues[0]?.message ?? 'Check your details.',
+    });
+  }
+  return { ...data, ...(result.data as Partial<T>) };
+}
+
+export function createAuth({ db, secret, baseURL, webOrigins, sendResetLink }: AuthOptions) {
+  return betterAuth({
+    database: drizzleAdapter(db, { provider: 'sqlite', schema, transaction: true }),
+    secret,
+    baseURL,
+    basePath: '/api/auth',
+    trustedOrigins: webOrigins,
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 8,
+      sendResetPassword: async ({ user, url }) => sendResetLink(user.email, url),
+      // Whoever knew the old password shouldn't stay signed in.
+      revokeSessionsOnPasswordReset: true,
+    },
+    user: {
+      additionalFields: {
+        // input: false keeps it out of sign-up and profile edits; only `pnpm set-role` sets it.
+        role: { type: [...userRoles], required: true, defaultValue: 'resident', input: false },
+        lgu: { type: 'string', required: true },
+      },
+    },
+    databaseHooks: {
+      user: {
+        create: { before: async (data) => ({ data: checkProfile(data, profile) }) },
+        update: { before: async (data) => ({ data: checkProfile(data, profile.partial()) }) },
+      },
+    },
+    rateLimit: {
+      enabled: true,
+      // A Worker's memory isn't shared between its instances, so counts have to be stored.
+      storage: 'database',
+    },
+    advanced: {
+      // Already the default, except under a test runner. Set so the tests check it as well.
+      disableOriginCheck: false,
+      // Set by Cloudflare. Without it every visitor would share one rate limit.
+      ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] },
+    },
+  });
+}
+
+export type Auth = ReturnType<typeof createAuth>;
+export type SessionUser = Auth['$Infer']['Session']['user'];
