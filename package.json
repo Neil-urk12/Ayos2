@@ -4,10 +4,12 @@
   "scripts": {
     "mobile": "pnpm --filter mobile start",
     "web": "pnpm --filter web dev",
+    "api": "pnpm --filter api dev",
     "set-staff": "pnpm --filter web set-staff",
     "seed": "pnpm --filter web seed",
     "test:rules": "firebase emulators:exec --project demo-ayos --only firestore,storage \"pnpm --filter rules test\"",
     "test:web": "firebase emulators:exec --project demo-ayos --only auth,firestore \"pnpm --filter web test\"",
+    "test:api": "pnpm --filter api test",
     "test:functions": "firebase emulators:exec --project demo-ayos --only functions,firestore \"python -I functions/tests/emulator_check.py\"",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",

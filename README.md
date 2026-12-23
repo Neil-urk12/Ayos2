@@ -8,9 +8,11 @@ Community issue reporting. Residents report local problems from the mobile app a
 | ------------- | ------------------------------------------------------- |
 | `apps/mobile` | Resident app: Expo + Expo Router (React Native)         |
 | `apps/web`    | Staff dashboard: SvelteKit                              |
+| `apps/api`    | New backend: Hono on Cloudflare Workers, Drizzle, Turso |
 | `firebase`    | Firestore and Storage security rules, Firestore indexes |
 
-Backend is Firebase (Auth, Firestore, Storage).
+Backend is Firebase (Auth, Firestore, Storage). It's being replaced by `apps/api`; the apps don't use
+that yet. See [apps/api/README.md](apps/api/README.md).
 
 ## Setup
 
@@ -28,6 +30,7 @@ Run from the repo root:
 ```bash
 pnpm mobile      # start the Expo dev server
 pnpm web         # start the SvelteKit dev server
+pnpm api         # start the API dev server
 pnpm lint        # lint all apps
 pnpm fmt         # format with oxfmt (fmt:check to verify)
 ```
