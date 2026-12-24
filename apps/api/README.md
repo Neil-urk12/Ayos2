@@ -1,8 +1,8 @@
 # Ayos API
 
 The backend for the resident app and the staff dashboard: Hono on Cloudflare Workers, Drizzle on
-Turso (SQLite), and Better Auth for accounts. It replaces Firebase in phases; until the dashboard
-and the app have switched over, they still use Firebase.
+Turso (SQLite), and Better Auth for accounts. It replaces Firebase in phases: the dashboard reads
+from it, and the app still uses Firebase.
 
 ## Setup
 
@@ -193,7 +193,7 @@ pnpm exec cf queues create --queue-name ayos-notifications
 pnpm exec cf deploy --secrets-file .env.production
 ```
 
-Then make the first admin. Until the dashboard and the app use this API, sign up by sending a POST
+Then make the first admin. Until the app uses this API, sign up by sending a POST
 to `/api/auth/sign-up/email` with a JSON body holding `email`, `password`, `name` and `lgu`. After
 that:
 

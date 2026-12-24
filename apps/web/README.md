@@ -1,13 +1,30 @@
 # Ayos staff dashboard
 
 SvelteKit app for LGU staff: the priority queue, duplicate review, and the priority weights
-page. Built as a static single-page app for Firebase Hosting (`build/`, see `firebase.json`).
+page. Built as a static single-page app (`build/`) that gets everything from the API in `apps/api`.
 See the root `README.md` for the whole monorepo.
+
+It's moving from Firebase to that API. Signing in and everything you can look at has moved. Changing
+reports, deciding on duplicates and saving weights hasn't, and says so without saving anything.
 
 ## Setup
 
+Set up the API first, as in `apps/api/README.md`, and leave it running with `pnpm api`. Then:
+
 ```sh
-cp .env.example .env   # Firebase web app config, same project as the mobile app
+cp .env.example .env   # the API's address
+pnpm dev               # http://localhost:5173
+```
+
+Open it at `localhost`, not `127.0.0.1`: the API only takes sign-ins from the addresses in its
+`WEB_ORIGINS`, and the browser only sends the sign-in cookie to the same site.
+
+Staff can't sign up here. Create the account through the API, then give it a role, from `apps/api`:
+
+```sh
+curl localhost:8787/api/auth/sign-up/email -H 'Content-Type: application/json' \
+  -d '{"email":"you@lgu.gov.ph","password":"at least 8 characters","name":"Your Name","lgu":"Cebu City"}'
+pnpm set-role you@lgu.gov.ph staff   # or admin, who may also change the weights
 ```
 
 ## Scripts
@@ -19,14 +36,21 @@ pnpm dev         # dev server
 pnpm build       # static build into build/
 pnpm check       # svelte-check
 pnpm lint        # eslint
-pnpm set-staff   # grant or revoke staff access (scripts/set-staff.mjs)
-pnpm seed        # seed tips and settings/priority (scripts/seed.mjs)
+pnpm test        # tests, with a stand-in for the API
+pnpm set-staff   # Firebase only: grant or revoke staff access there (scripts/set-staff.mjs)
+pnpm seed        # Firebase only: seed tips and settings/priority (scripts/seed.mjs)
 ```
 
-## Tests
+## Talking to the API
 
-`src/**/*.test.ts` run against the Auth and Firestore emulators. From the repo root:
+- `src/lib/api.ts` sends requests. Its errors have the API's `code` and a `message` to show.
+- `staff.request` in `src/lib/state/auth.svelte.ts` is the one to use while signed in. When the
+  session has ended or the person isn't staff any more, it sends them back to the sign-in page.
+- `src/lib/poll.ts` loads something every 30 seconds while the tab is visible. Reports, settings and
+  the photos on screen use it.
 
-```sh
-pnpm test:web
-```
+## Deploying
+
+Don't deploy this version to Firebase Hosting, which `firebase.json` is still set up for. The
+sign-in cookie is only sent when the dashboard and the API share a site, so nobody could sign in.
+See Deploying in `apps/api/README.md`.

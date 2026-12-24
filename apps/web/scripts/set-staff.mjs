@@ -1,3 +1,6 @@
+// For Firebase only, until the mobile app has moved off it. The dashboard doesn't look at this any
+// more: for that, use `pnpm set-role` in apps/api.
+//
 // Grants (or revokes) LGU staff access: sets the `staff` custom claim that
 // firebase/firestore.rules checks in isStaff().
 //

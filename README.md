@@ -11,8 +11,9 @@ Community issue reporting. Residents report local problems from the mobile app a
 | `apps/api`    | New backend: Hono on Cloudflare Workers, Drizzle, Turso |
 | `firebase`    | Firestore and Storage security rules, Firestore indexes |
 
-Backend is Firebase (Auth, Firestore, Storage). It's being replaced by `apps/api`; the apps don't use
-that yet. See [apps/api/README.md](apps/api/README.md).
+The backend is moving from Firebase (Auth, Firestore, Storage) to `apps/api`, see
+[its README](apps/api/README.md). The dashboard reads from the API; it can't make changes yet. The
+mobile app still uses Firebase, so what residents report there doesn't show up in the dashboard.
 
 ## Setup
 
@@ -21,7 +22,11 @@ Requires Node and pnpm.
 ```bash
 pnpm install
 cp apps/mobile/.env.example apps/mobile/.env.local   # fill in your Firebase web app config
+cp apps/web/.env.example apps/web/.env               # the API's address
 ```
+
+The API needs a database and a secret first: see its README. Run `pnpm api` and `pnpm web` together
+to use the dashboard.
 
 ## Scripts
 
