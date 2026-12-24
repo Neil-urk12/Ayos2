@@ -6,7 +6,10 @@ import { HTTPException } from 'hono/http-exception';
 import type { Auth, SessionUser } from './auth.ts';
 import type { Database } from './db/client.ts';
 import { loggable } from './errors.ts';
+import { ApiError } from './http.ts';
 import { requireUser } from './permissions.ts';
+import { reportRoutes } from './routes/reports.ts';
+import { staffReportRoutes } from './routes/staff-reports.ts';
 
 /** What requests need from outside. Built by src/index.ts, and by the tests. */
 export type Services = { db: Database; auth: Auth; webOrigins: string[] };
@@ -43,6 +46,20 @@ export function createApp<Bindings extends object>(services: (env: Bindings) => 
 
   app.on(['GET', 'POST'], '/api/auth/*', (c) => c.get('auth').handler(c.req.raw));
 
+  // Better Auth checks this for its own routes. Without it, another site could make changes with a
+  // signed-in person's cookie. The mobile app sends no Origin, and a browser always does.
+  app.use('/api/*', async (c, next) => {
+    const origin = c.req.header('origin');
+    if (
+      origin &&
+      !['GET', 'HEAD'].includes(c.req.method) &&
+      !c.get('webOrigins').includes(origin)
+    ) {
+      throw new ApiError(403, 'BAD_ORIGIN', 'This site can’t make changes.');
+    }
+    await next();
+  });
+
   app.use('/api/*', async (c, next) => {
     const { headers, response: session } = await c
       .get('auth')
@@ -66,10 +83,18 @@ export function createApp<Bindings extends object>(services: (env: Bindings) => 
     return c.json({ id, name, email, lgu, role });
   });
 
+  app.route('/api/reports', reportRoutes);
+  app.route('/api/staff/reports', staffReportRoutes);
+
   app.notFound((c) => c.json({ code: 'NOT_FOUND', message: 'Not found.' }, 404));
 
   app.onError((error, c) => {
-    if (error instanceof HTTPException) return error.getResponse();
+    if (error instanceof ApiError) {
+      return c.json({ code: error.code, message: error.message, ...error.details }, error.status);
+    }
+    if (error instanceof HTTPException) {
+      return c.json({ code: 'BAD_REQUEST', message: error.message }, error.status);
+    }
     console.error(loggable(error));
     return c.json({ code: 'INTERNAL', message: 'Something went wrong. Please try again.' }, 500);
   });
