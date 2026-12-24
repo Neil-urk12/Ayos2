@@ -1,6 +1,7 @@
 // Priority weights and duplicate limits: who may read and change them, what's refused, and the
 // defaults. Includes the settings cases from firebase/tests/rules.test.mjs and test_logic.py.
-import { expect, test } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { expect, onTestFinished, test, vi } from 'vitest';
 
 import { settings, user } from '../src/db/schema.ts';
 import type { UserRole } from '../src/domain.ts';
@@ -52,24 +53,28 @@ test('everyone can read the settings, and only admins can change them', async ()
 });
 
 test('a change is saved with who made it and when, which only the database shows', async () => {
-  const { load, save, db } = await setup();
+  const { load, save, signUp, db } = await setup();
+  const colleague = await signUp('colleague@example.com', 'admin');
   const before = Date.now();
   const first = await save({ ...DEFAULTS, updatedAt: null });
-  const { status, body } = await save({ ...CHANGED, updatedAt: first.body.updatedAt });
+  const { status, body } = await save({ ...CHANGED, updatedAt: first.body.updatedAt }, colleague);
   expect(status).toBe(200);
   expect(body).toEqual({ ...CHANGED, updatedAt: expect.any(String) });
   expect(await load()).toEqual(body);
 
-  const [admin] = await db.select().from(user);
+  const [{ id }] = await db.select().from(user).where(eq(user.email, 'colleague@example.com'));
   const rows = await db.select().from(settings);
   expect(rows).toEqual([
-    { key: 'priority', value: CHANGED, updatedBy: admin.id, updatedAt: new Date(body.updatedAt) },
+    { key: 'priority', value: CHANGED, updatedBy: id, updatedAt: new Date(body.updatedAt) },
   ]);
   expect(rows[0].updatedAt.getTime()).toBeGreaterThanOrEqual(before);
 });
 
 test('an admin can’t undo a change made since they loaded the settings', async () => {
   const { load, save } = await setup();
+  // Every save is in the same millisecond.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => void vi.useRealTimers());
   const other = { ...DEFAULTS, criticalThreshold: 90 };
   // Neither had saved settings to load.
   const first = await save({ ...CHANGED, updatedAt: null });
@@ -79,7 +84,7 @@ test('an admin can’t undo a change made since they loaded the settings', async
     body: { code: 'CHANGED' },
   });
 
-  // Both loaded the same ones. The second save can be in the same millisecond.
+  // Both loaded the same ones.
   const { updatedAt } = await load();
   expect((await save({ ...other, updatedAt })).status).toBe(200);
   expect((await save({ ...CHANGED, updatedAt })).status).toBe(409);
