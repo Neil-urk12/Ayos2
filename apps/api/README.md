@@ -115,6 +115,28 @@ status, note, team and verified date it had, and turns the decision into a rejec
 moved along when its group was merged had no decision on the new group, so it gets a rejection
 without evidence there, and the decision that first merged it stays.
 
+## Settings and tips
+
+| Route                  | Who    | What it does                                                     |
+| ---------------------- | ------ | ---------------------------------------------------------------- |
+| `GET /api/settings`    | anyone | Priority weights, duplicate thresholds, and `updatedAt`          |
+| `PUT /api/settings`    | admin  | Replace them: every field, with the `updatedAt` you loaded       |
+| `GET /api/tips`        | anyone | Safety tips by position; the app picks out the ones for each tab |
+| `POST /api/tips`       | admin  | Add `{ audience, order, icon, category, title, body }`           |
+| `PATCH /api/tips/:id`  | admin  | Change any of those fields                                       |
+| `DELETE /api/tips/:id` | admin  | Delete it. With no tips left, the app shows its built-in ones    |
+
+If the settings were saved again after you loaded them, `PUT` answers 409 `CHANGED` and saves
+nothing: load them again first. `updatedAt` is `null` until they're saved or seeded.
+
+`src/settings.ts` has the defaults and the allowed ranges. The four priority weights must add up to 1
+to two decimals. `distanceWeight` and `timeWeight` must add up to exactly 1, or a match could score
+above 1. A saved value that's missing or not allowed reads as its default. New settings apply to
+photo checks that run from then on.
+
+`pnpm seed` leaves changed settings and tips alone, but adds the default tips again if there are none
+at all.
+
 ## Password reset
 
 There is no email sending yet. `pnpm dev` prints reset links to the console; a deployed API sends
