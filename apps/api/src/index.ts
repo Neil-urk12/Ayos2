@@ -26,7 +26,13 @@ const app = createApp((env: Env) => {
 });
 
 export default {
-  fetch: app.fetch,
+  fetch(request, env, ctx) {
+    const answer = Promise.resolve(app.fetch(request, env, ctx));
+    // Finishes even if the client disconnects. Otherwise the request can stop half-way, leaving a
+    // file without its row, or a transaction that keeps every other change waiting.
+    ctx.waitUntil(answer.catch(() => {}));
+    return answer;
+  },
   queue: (batch, env) =>
     runJobs(batch.messages, { db: createDatabase(env), files: env.PHOTOS, ai: env.AI }),
 } satisfies ExportedHandler<Env, Job>;
