@@ -6,6 +6,12 @@ export type UserRole = (typeof userRoles)[number];
 
 export const categories = ['road', 'drainage', 'streetlight', 'sidewalk'] as const;
 export type Category = (typeof categories)[number];
+export const categoryLabels: Record<Category, string> = {
+  road: 'Road damage',
+  drainage: 'Drainage',
+  streetlight: 'Streetlight',
+  sidewalk: 'Sidewalk',
+};
 
 /** 'removed': staff took it down as invalid; hidden from everyone but its reporters. */
 export const reportStatuses = [
@@ -16,6 +22,11 @@ export const reportStatuses = [
   'removed',
 ] as const;
 export type ReportStatus = (typeof reportStatuses)[number];
+/** Still being worked on: what the map and the queue show. */
+export const openStatuses = ['received', 'verified', 'in_progress'] as const;
+
+/** The status note when a resident says a "fixed" problem isn't. Not an update from the LGU. */
+export const REOPEN_NOTE = 'Reopened after you said it is still broken';
 
 /** A resident's answer to "Is it still there?" (FR-11). */
 export const confirmationValues = ['still_there', 'fixed'] as const;

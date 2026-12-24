@@ -41,6 +41,30 @@ Everyone signs up as `resident`. `staff` can work the queue; `admin` can also ch
 tips. Guests have no account and can only read. Routes check this with the middleware in
 `src/permissions.ts`.
 
+## Reports
+
+An issue group is a lead report plus the reports staff merged into it.
+
+| Route                                   | Who           | What it does                                                      |
+| --------------------------------------- | ------------- | ----------------------------------------------------------------- |
+| `GET /api/reports`                      | anyone        | Open reports, newest first                                        |
+| `GET /api/reports/mine`                 | signed in     | Everything you filed or joined                                    |
+| `GET /api/reports/:id`                  | anyone        | One report, with your answer to "Is it still there?"              |
+| `POST /api/reports`                     | signed in     | File a report. The app makes the id, so it can safely send again  |
+| `PATCH /api/reports/:id`                | its reporter  | Change the description or danger flag                             |
+| `POST /api/reports/:id/join`            | signed in     | "Looks the same": count yourself in                               |
+| `POST /api/reports/:id/confirm`         | signed in     | "Is it still there?" `{ value: 'still_there' \| 'fixed' }`        |
+| `POST /api/reports/:id/answer-fix`      | its reporters | "Is it fixed?" `{ fixed }`; `false` reopens it                    |
+| `GET /api/staff/reports`                | staff         | Every report, with the staff fields                               |
+| `POST /api/staff/reports/:id/status`    | staff         | `{ status }` for the whole group                                  |
+| `POST /api/staff/reports/:id/severity`  | staff         | `{ severity }`, 1 to 5                                            |
+| `POST /api/staff/reports/:id/note`      | staff         | `{ note }`: an update for everyone who reported it                |
+| `POST /api/staff/reports/:id/remove`    | staff         | Take it down as invalid, with a `{ reason }`                      |
+| `POST /api/staff/reports/:id/restore`   | staff         | Undo that                                                         |
+| `POST /api/staff/reports/:id/keep-open` | staff         | "Looks fixed" answers checked, `{ seen }` of them; it isn't fixed |
+
+Errors are JSON: `code` for the app to act on, and a `message` it can show.
+
 ## Password reset
 
 There is no email sending yet. `pnpm dev` prints reset links to the console; a deployed API sends

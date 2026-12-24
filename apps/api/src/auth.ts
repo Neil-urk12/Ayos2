@@ -7,6 +7,7 @@ import type { Database } from './db/client.ts';
 import * as schema from './db/schema.ts';
 import { userRoles } from './domain.ts';
 import { loggable } from './errors.ts';
+import { requiredLine } from './validation.ts';
 
 export type AuthOptions = {
   db: Database;
@@ -19,19 +20,10 @@ export type AuthOptions = {
   sendResetLink: (email: string, url: string) => Promise<void> | void;
 };
 
-const required = (label: string) =>
-  z
-    .string()
-    .trim()
-    .min(1, `Enter your ${label}.`)
-    .max(100, `Use at most 100 characters for your ${label}.`)
-    // Line breaks and terminal codes could disguise an account wherever these are printed.
-    .regex(/^\P{Cc}*$/u, `Remove line breaks and control characters from your ${label}.`);
-
 /** What people may say about themselves, at sign-up and when they edit their profile. */
 const profile = z.object({
-  name: required('name'),
-  lgu: required('city or municipality'),
+  name: requiredLine('name'),
+  lgu: requiredLine('city or municipality'),
   // Better Auth takes any text here, of any length. Nothing uses it, so don't store it.
   image: z.null('Profile pictures aren’t supported.').optional(),
 });
