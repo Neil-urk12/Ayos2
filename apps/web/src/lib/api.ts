@@ -24,6 +24,7 @@ export interface ApiOptions {
 	method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
 	/** Sent as JSON. */
 	body?: unknown;
+	headers?: Record<string, string>;
 	/** Gives up on the request, for when its answer is no longer wanted. */
 	signal?: AbortSignal;
 	timeoutMs?: number;
@@ -35,7 +36,7 @@ export interface ApiOptions {
  */
 export async function api<T>(
 	path: string,
-	{ method = 'GET', body, signal, timeoutMs = TIMEOUT_MS }: ApiOptions = {}
+	{ method = 'GET', body, headers, signal, timeoutMs = TIMEOUT_MS }: ApiOptions = {}
 ): Promise<T> {
 	const timeout = AbortSignal.timeout(timeoutMs);
 	let response: Response;
@@ -44,7 +45,7 @@ export async function api<T>(
 		response = await fetch(`${PUBLIC_API_URL}${path}`, {
 			method,
 			credentials: 'include',
-			headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+			headers: body === undefined ? headers : { 'content-type': 'application/json', ...headers },
 			body: body === undefined ? undefined : JSON.stringify(body),
 			signal: signal ? AbortSignal.any([signal, timeout]) : timeout
 		});

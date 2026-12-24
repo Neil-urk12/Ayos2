@@ -233,6 +233,29 @@ describe('while the page is open', () => {
 		expect([staff.signedIn, staff.isAdmin]).toEqual([true, false]);
 	});
 
+	it('tells the API who a change is by, but doesn’t say so when reading', async () => {
+		api.answers['GET /api/x'] = json({});
+		api.answers['POST /api/x'] = json({});
+		await load();
+		expect(api.calls.at(-1)!.init.headers).toBeUndefined();
+		await staff.request('/api/x', { method: 'POST' });
+		expect(api.calls.at(-1)!.init.headers).toEqual({ 'x-expected-user': 'u1' });
+		await staff.request('/api/x', { method: 'POST', body: {} });
+		expect(api.calls.at(-1)!.init.headers).toEqual({
+			'content-type': 'application/json',
+			'x-expected-user': 'u1'
+		});
+	});
+
+	it('starts over when a change is refused because someone else signed in', async () => {
+		const reload = vi.fn();
+		vi.stubGlobal('location', { reload });
+		api.answers['POST /api/x'] = json({ code: 'OTHER_USER', message: 'Someone else.' }, 409);
+		api.answers[ME] = json({ ...account('staff'), id: 'u2' });
+		await expect(staff.request('/api/x', { method: 'POST' })).rejects.toThrow('Someone else.');
+		expect(reload).toHaveBeenCalledOnce();
+	});
+
 	it('stays when the API is down', async () => {
 		api.answers['GET /api/x'] = json({ code: 'INTERNAL', message: 'Oops.' }, 500);
 		expect(await load()).toBe('Oops.');
