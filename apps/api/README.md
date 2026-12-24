@@ -115,6 +115,38 @@ status, note, team and verified date it had, and turns the decision into a rejec
 moved along when its group was merged had no decision on the new group, so it gets a rejection
 without evidence there, and the decision that first merged it stays.
 
+## Notifications
+
+| Route                 | Who       | What it does                                                  |
+| --------------------- | --------- | ------------------------------------------------------------- |
+| `PUT /api/devices`    | signed in | `{ token }`: send this phone the caller's notifications       |
+| `DELETE /api/devices` | signed in | `{ token }`: stop that. Call it before signing out, not after |
+
+`token` is the phone's Expo push token (`getExpoPushTokenAsync`), not its Firebase one. The app should
+send it whenever it starts. A phone gets the notifications of whoever signed in on it last, even after
+their session has expired. Each person's 10 newest phones are kept, and a password reset forgets them
+all until the next sign-in.
+
+Everyone who filed or joined a report is told when its status changes, when staff post an update, and
+when it's merged into another, except for whoever made the change. A change to a group is announced
+once per person, about their own report. The texts are in `describeChange` in `src/notifications.ts`.
+
+Once a change is saved, the API queues a job that sends the notifications through
+[Expo's push service](https://docs.expo.dev/push-notifications/sending-notifications/), 100 phones at a
+time. If Expo is down, the job is tried again for almost 3 hours. A status or merge that has changed
+again by then isn't announced any more, because the newer change has its own notification. 15 minutes
+later, a second job asks Expo whether the notifications arrived. Phones without the app are then
+forgotten, and other problems are logged by their
+[error code](https://docs.expo.dev/push-notifications/sending-notifications/#individual-errors), such
+as `InvalidCredentials` if the Expo project isn't set up.
+
+To set it up, upload the Firebase project's FCM V1 key to the Expo project, as described in
+[Expo's guide](https://docs.expo.dev/push-notifications/fcm-credentials/). Google still delivers the
+notifications on Android, so keep the Firebase project for that. Setting `EXPO_ACCESS_TOKEN` is
+optional; see `.env.example`.
+
+`pnpm dev` sends real notifications to the phones in its database.
+
 ## Settings and tips
 
 | Route                  | Who    | What it does                                                     |
@@ -156,6 +188,7 @@ pnpm seed:prod         # add the safety tips and default priority settings
 pnpm exec cf auth login
 pnpm exec cf r2 buckets create --name ayos-photos --location-hint apac
 pnpm exec cf queues create --queue-name ayos-jobs
+pnpm exec cf queues create --queue-name ayos-notifications
 pnpm exec cf deploy --secrets-file .env.production
 ```
 
