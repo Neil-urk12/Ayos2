@@ -60,13 +60,16 @@ async function setup() {
   const upload = (position = 0, as = cookie) =>
     api.call('PUT', `/api/reports/${ID}/photos/${position}`, { cookie: as, body: jpeg('new') });
   const row = async () => (await api.db.query.reports.findFirst({ where: eq(reports.id, ID) }))!;
-  const scores = async () =>
-    Object.fromEntries(
-      (await api.db.select().from(imageScores)).map((s) => [
-        `${s.reportId}->${s.groupId}`,
-        s.score,
-      ]),
-    );
+  /** What the report scored with each other report. Every pair is saved both ways round. */
+  const scores = async () => {
+    const pairs = await api.db.select().from(imageScores);
+    const from = pairs.filter((pair) => pair.reportId === ID);
+    const to = pairs.filter((pair) => pair.otherId === ID);
+    const result = Object.fromEntries(from.map((pair) => [pair.otherId, pair.score]));
+    expect(Object.fromEntries(to.map((pair) => [pair.reportId, pair.score]))).toEqual(result);
+    expect(pairs).toHaveLength(from.length + to.length);
+    return result;
+  };
   /** Delivers the last job, to an AI that sees [1, 0] unless told otherwise. */
   const deliver = (ai: Ai = fakeAi(() => [1, 0]), attempts = 1) =>
     api.queue.deliver(
@@ -99,25 +102,25 @@ test('only the reporter’s first photo starts the check', async () => {
   expect(await db.select().from(photos)).toHaveLength(3);
 });
 
-test('scores each nearby group by its most similar photo', async () => {
+test('scores every photo in the nearby groups', async () => {
   const { group, upload, deliver, row, scores, db } = await setup();
   await group('AY-SAME2345', [1, 0]);
   await group('AY-HALF2345', [1, 1], NEAR);
   await group('AY-NEVER234', [0, 1]);
   // Below zero counts as nothing alike.
   await group('AY-PPST2345', [-1, 0]);
-  // The lead's own photo is different, but one merged into it matches.
   await group('AY-LEAD2345', [0, 1]);
   await group('AY-CHILD234', [2, 0], { mergedInto: 'AY-LEAD2345' });
 
   await upload();
   expect(await deliver()).toBe('done');
   expect(await scores()).toEqual({
-    [`${ID}->AY-SAME2345`]: 1,
-    [`${ID}->AY-HALF2345`]: 0.7071,
-    [`${ID}->AY-NEVER234`]: 0,
-    [`${ID}->AY-PPST2345`]: 0,
-    [`${ID}->AY-LEAD2345`]: 1,
+    'AY-SAME2345': 1,
+    'AY-HALF2345': 0.7071,
+    'AY-NEVER234': 0,
+    'AY-PPST2345': 0,
+    'AY-LEAD2345': 0,
+    'AY-CHILD234': 1,
   });
   expect(await row()).toMatchObject({ analysisStatus: 'done', analysisError: null });
   const saved = await db.query.embeddings.findFirst({ where: eq(embeddings.reportId, ID) });
@@ -139,45 +142,58 @@ test('leaves out groups that can’t be duplicates', async () => {
 
   await upload();
   expect(await deliver()).toBe('done');
-  expect(Object.keys(await scores()).sort()).toEqual([
-    `AY-LATER234->${ID}`,
-    ...['AY-EDGE2345', 'AY-FXED2345', 'AY-LATER234'].map((id) => `${ID}->${id}`),
-  ]);
+  expect(Object.keys(await scores()).sort()).toEqual(['AY-EDGE2345', 'AY-FXED2345', 'AY-LATER234']);
   expect((await row()).analysisStatus).toBe('done');
 });
 
-test('a newer report that was checked first gets its score too', async () => {
-  const { db, group, upload, deliver, scores } = await setup();
-  const later = { createdAt: new Date(NOW.getTime() + 1000) };
-  await group('AY-LATER234', [1, 1], later);
-  await group('AY-KNWN2345', [1, 1], later);
-  await group('AY-LDER2345', [1, 1]);
-  // This one's own check did see the photo, along with one merged into the group.
-  await db.insert(imageScores).values({ reportId: 'AY-KNWN2345', groupId: ID, score: 0.9 });
+test('a photo deleted or replaced during the check isn’t scored', async () => {
+  const { db, group, upload, deliver, scores, row } = await setup();
+  await group('AY-SAME2345', [1, 0]);
+  await group('AY-GNE23456', [1, 0]);
+  await group('AY-NEWPHT23', [1, 0]);
   await upload();
-  await deliver();
-  expect(await scores()).toEqual({
-    [`${ID}->AY-LATER234`]: 0.7071,
-    [`${ID}->AY-KNWN2345`]: 0.7071,
-    [`${ID}->AY-LDER2345`]: 0.7071,
-    [`AY-LATER234->${ID}`]: 0.7071,
-    [`AY-KNWN2345->${ID}`]: 0.9,
-  });
+  const transaction = db.transaction.bind(db);
+  // The first saves the photo's vector, the second the scores.
+  vi.spyOn(db, 'transaction')
+    .mockImplementationOnce(transaction)
+    .mockImplementationOnce(async (run) => {
+      await db.delete(embeddings).where(eq(embeddings.reportId, 'AY-GNE23456'));
+      await db
+        .update(embeddings)
+        .set({ createdAt: new Date(Date.now() + 1000) })
+        .where(eq(embeddings.reportId, 'AY-NEWPHT23'));
+      return transaction(run);
+    });
+  expect(await deliver()).toBe('done');
+  expect(await scores()).toEqual({ 'AY-SAME2345': 1 });
+  expect((await row()).analysisStatus).toBe('done');
 });
 
-test('a newer report isn’t left with its score for a deleted photo', async () => {
+test('two checks at once save one score for the pair', async () => {
+  const { db, group, upload, deliver, scores } = await setup();
+  await group('AY-SAME2345', [1, 0]);
+  await upload();
+  await db.insert(imageScores).values([
+    { reportId: ID, otherId: 'AY-SAME2345', score: 1 },
+    { reportId: 'AY-SAME2345', otherId: ID, score: 1 },
+  ]);
+  expect(await deliver()).toBe('done');
+  expect(await scores()).toEqual({ 'AY-SAME2345': 1 });
+});
+
+test('no report is left with its score for a deleted photo', async () => {
   const { group, upload, deliver, scores, db, call, cookie } = await setup();
   await group('AY-LATER234', [1, 0], { createdAt: new Date(NOW.getTime() + DAY) });
   const { id } = (await (await upload()).json()) as { id: string };
   await deliver();
-  expect((await scores())[`AY-LATER234->${ID}`]).toBe(1);
+  expect(await scores()).toEqual({ 'AY-LATER234': 1 });
 
   await call('DELETE', `/api/reports/${ID}/photos/${id}`, { cookie });
   expect(await db.select().from(imageScores)).toEqual([]);
   // The next photo shows something else.
   await upload();
   await deliver(fakeAi(() => [0, 1]));
-  expect((await scores())[`AY-LATER234->${ID}`]).toBe(0);
+  expect(await scores()).toEqual({ 'AY-LATER234': 0 });
 });
 
 test('uses the radius and window an admin set', async () => {
@@ -190,7 +206,7 @@ test('uses the radius and window an admin set', async () => {
   await group('AY-DD234567', [1, 0], { createdAt: new Date(NOW.getTime() - 3 * DAY) });
   await upload();
   await deliver();
-  expect(await scores()).toEqual({ [`${ID}->AY-FAR23456`]: 1 });
+  expect(await scores()).toEqual({ 'AY-FAR23456': 1 });
 });
 
 test('doesn’t compare a report with itself, or vectors from another model', async () => {
@@ -205,7 +221,7 @@ test('doesn’t compare a report with itself, or vectors from another model', as
   // Staff merged it before the check ran.
   await db.update(reports).set({ mergedInto: 'AY-LEAD2345' }).where(eq(reports.id, ID));
   await deliver();
-  expect(await scores()).toEqual({ [`${ID}->AY-LEAD2345`]: 0 });
+  expect(await scores()).toEqual({ 'AY-LEAD2345': 0 });
 });
 
 test('a job delivered twice changes nothing the second time', async () => {
@@ -231,7 +247,7 @@ test('two deliveries at once save one result', async () => {
     return [0, 1];
   });
   expect(await deliver(slow)).toBe('done');
-  expect(await scores()).toEqual({ [`${ID}->AY-SAME2345`]: 1 });
+  expect(await scores()).toEqual({ 'AY-SAME2345': 1 });
   expect((await row()).analysisStatus).toBe('done');
 });
 
@@ -254,7 +270,7 @@ test('a result for a photo that was deleted meanwhile isn’t saved', async () =
   expect(queue.sent).toHaveLength(2);
   expect(queue.sent[1]).not.toEqual(old);
   expect(await deliver(fakeAi(() => [0, 1]))).toBe('done');
-  expect(await scores()).toEqual({ [`${ID}->AY-SAME2345`]: 0 });
+  expect(await scores()).toEqual({ 'AY-SAME2345': 0 });
 });
 
 test('a check staff already did by eye isn’t overwritten', async () => {

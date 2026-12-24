@@ -1,6 +1,6 @@
-import { and, eq, exists, gte, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, eq, exists, gte, inArray, isNull, ne, or } from 'drizzle-orm';
 
-import type { Database } from './db/client.ts';
+import type { Database, Transaction } from './db/client.ts';
 import { embeddings, imageScores, photos, reports } from './db/schema.ts';
 import { distanceMeters } from './distance.ts';
 import { embedPhoto, EMBEDDING_MODEL, fromBlob, similarity, toBlob, type Ai } from './embedding.ts';
@@ -8,9 +8,9 @@ import type { Files } from './photos.ts';
 import { duplicateLimits } from './settings.ts';
 
 /*
- * The photo check (FR-15): compares a new report's first photo with those of nearby issue groups,
- * and saves how alike they are. The dashboard combines that with distance and time to suggest
- * duplicates. Uploading the photo sets the report to 'pending' and queues this.
+ * The photo check (FR-15): compares a new report's first photo with those of the reports in nearby
+ * issue groups, and saves how alike they are. The dashboard combines that with distance and time to
+ * suggest duplicates. Uploading the photo sets the report to 'pending' and queues this.
  *
  * The queue can deliver a job twice, or late. So nothing is saved unless the report is still
  * pending for the same photo: not once it's finished, staff checked the photo by eye, or the photo
@@ -20,8 +20,6 @@ import { duplicateLimits } from './settings.ts';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type PhotoCheck = { reportId: string; photoId: string };
-
-type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 
 const stillWaiting = (db: Database | Transaction, { reportId, photoId }: PhotoCheck) =>
   and(
@@ -88,26 +86,26 @@ export async function checkPhoto(
       .where(stillWaiting(tx, check))
       .returning({ id: reports.id });
     if (done.length === 0 || scores.length === 0) return;
-    await tx
-      .insert(imageScores)
-      .values(scores)
-      .onConflictDoUpdate({
-        target: [imageScores.reportId, imageScores.groupId],
-        // Another report's own check knows best how it compares with this one.
-        set: {
-          score: sql`case when ${imageScores.reportId} = ${report.id} then excluded.score else ${imageScores.score} end`,
-        },
-      });
+    // Leaves out photos that were deleted or replaced meanwhile.
+    const others = scores.map(({ otherId }) => otherId);
+    const current = await tx
+      .select({ id: embeddings.reportId, createdAt: embeddings.createdAt })
+      .from(embeddings)
+      .where(inArray(embeddings.reportId, others));
+    const madeAt = new Map(current.map(({ id, createdAt }) => [id, createdAt.getTime()]));
+    const pairs = scores
+      .filter(({ otherId, vectorMadeAt }) => madeAt.get(otherId) === vectorMadeAt)
+      .flatMap(({ otherId, score }) => [
+        { reportId: report.id, otherId, score },
+        { reportId: otherId, otherId: report.id, score },
+      ]);
+    if (pairs.length === 0) return;
+    // The other report's check may have been running too, and have saved the same scores.
+    await tx.insert(imageScores).values(pairs).onConflictDoNothing();
   });
 }
 
-/**
- * Scores every nearby group, not just the matches, so that a low score can rule one out.
- *
- * The dashboard looks up a newer report's score for an older group. If the newer one was checked
- * first, say because this check had to be retried, it couldn't see this photo, so this saves its
- * score too.
- */
+/** Scores every photo in the nearby groups, not just matches: a low score can rule a group out. */
 async function compare(
   db: Database,
   report: Pick<
@@ -140,10 +138,9 @@ async function compare(
 
   const vectors = await db
     .select({
-      groupId: sql<string>`coalesce(${reports.mergedInto}, ${reports.id})`,
-      id: reports.id,
-      createdAt: reports.createdAt,
+      id: embeddings.reportId,
       vector: embeddings.vector,
+      createdAt: embeddings.createdAt,
     })
     .from(reports)
     .innerJoin(embeddings, eq(embeddings.reportId, reports.id))
@@ -155,18 +152,11 @@ async function compare(
         eq(embeddings.model, EMBEDDING_MODEL),
       ),
     );
-  // A group's score is that of its most similar photo.
-  const best = new Map<string, number>();
-  const forNewer: (typeof imageScores.$inferInsert)[] = [];
-  for (const { groupId, id, createdAt, vector: other } of vectors) {
-    const score = Number(similarity(vector, fromBlob(other)).toFixed(4));
-    if (id === groupId && createdAt >= report.createdAt) {
-      forNewer.push({ reportId: id, groupId: report.id, score });
-    }
-    best.set(groupId, Math.max(score, best.get(groupId) ?? 0));
-  }
-  const own = [...best].map(([groupId, score]) => ({ reportId: report.id, groupId, score }));
-  return [...own, ...forNewer];
+  return vectors.map(({ id, vector: other, createdAt }) => ({
+    otherId: id,
+    score: Number(similarity(vector, fromBlob(other)).toFixed(4)),
+    vectorMadeAt: createdAt.getTime(),
+  }));
 }
 
 /** Gives up on a check: the dashboard asks staff to look at the photo instead. */
