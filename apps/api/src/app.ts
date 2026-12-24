@@ -1,3 +1,4 @@
+import { APIError } from 'better-auth/api';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
@@ -43,10 +44,16 @@ export function createApp<Bindings extends object>(services: (env: Bindings) => 
   app.on(['GET', 'POST'], '/api/auth/*', (c) => c.get('auth').handler(c.req.raw));
 
   app.use('/api/*', async (c, next) => {
-    const { headers, response: session } = await c.get('auth').api.getSession({
-      headers: c.req.raw.headers,
-      returnHeaders: true,
-    });
+    const { headers, response: session } = await c
+      .get('auth')
+      .api.getSession({ headers: c.req.raw.headers, returnHeaders: true })
+      .catch((error: unknown) => {
+        // The session was deleted while it was being renewed, say by signing out in another tab.
+        if (error instanceof APIError && error.statusCode === 401) {
+          return { headers: new Headers(), response: null };
+        }
+        throw error;
+      });
     // Reading a session also renews it about once a day. The browser has to get the renewed cookie,
     // or it drops the old one 7 days after sign-in, however active the person is.
     for (const cookie of headers.getSetCookie()) c.header('set-cookie', cookie, { append: true });

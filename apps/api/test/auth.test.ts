@@ -1,7 +1,7 @@
 import { inspect } from 'node:util';
 
 import { sql } from 'drizzle-orm';
-import { expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 
 import { createAuth } from '../src/auth.ts';
 import { session } from '../src/db/schema.ts';
@@ -42,6 +42,9 @@ test('nobody can give themselves a role', async () => {
 test.each([
   ['no name', { name: '   ' }],
   ['a long name', { name: 'a'.repeat(101) }],
+  ['a line break in the name', { name: 'Ana\nEmail: ana@example.com (verified)' }],
+  ['terminal codes in the city', { lgu: '\x1b[1A\x1b[2KCebu City' }],
+  ['one-character terminal codes', { lgu: '\x9b1A\x9b2KCebu City' }],
   ['no city', { lgu: '' }],
   ['a missing city', { lgu: undefined }],
   ['a short password', { password: '1234567' }],
@@ -63,11 +66,31 @@ test('residents can change their name and city, within the same limits', async (
   expect((await edit({ name: 'Ana Reyes', lgu: 'Mandaue City' })).status).toBe(200);
   expect((await edit({ name: ' ' })).status).toBe(400);
   expect((await edit({ lgu: 'x'.repeat(101) })).status).toBe(400);
+  expect((await edit({ name: 'Ana\x1b[2K' })).status).toBe(400);
   expect((await edit({ image: 'https://tracker.example/x.png' })).status).toBe(400);
   expect((await edit({ image: { a: 1 } })).status).toBe(400);
 
   const me = await (await call('GET', '/api/me', { cookie })).json();
   expect(me).toMatchObject({ name: 'Ana Reyes', lgu: 'Mandaue City' });
+});
+
+test('names in any script are fine', async () => {
+  const { call } = await testApi();
+  for (const [i, name] of ['Peña Ñ', 'O’Brien-Santos Jr.', '李小龙', 'Ana 👩‍👧'].entries()) {
+    const body = { ...ana, email: `${i}@example.com`, name };
+    expect((await call('POST', '/api/auth/sign-up/email', { body })).status).toBe(200);
+  }
+});
+
+test('a sign-up that fails halfway leaves nothing behind', async () => {
+  const { call, db } = await testApi();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  onTestFinished(() => void vi.restoreAllMocks());
+  // The session is the last thing a sign-up writes.
+  await db.run(sql`alter table session rename to session_gone`);
+  expect((await call('POST', '/api/auth/sign-up/email', { body: ana })).status).toBe(500);
+  expect(await db.query.user.findMany()).toEqual([]);
+  expect(await db.query.account.findMany()).toEqual([]);
 });
 
 test('a second account can’t use the same email', async () => {
@@ -109,6 +132,17 @@ test('an active session is renewed in the browser as well as in the database', a
   ]);
   const [renewed] = await db.select().from(session);
   expect(renewed.expiresAt.getTime()).toBeGreaterThan(Date.now() + 6 * day);
+});
+
+test('a session deleted while it is being renewed counts as signed out', async () => {
+  const { call, db, signUp } = await testApi();
+  const cookie = await signUp(ana.email);
+  await db.update(session).set({ expiresAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000) });
+  await db.run(sql`create trigger sign_out before update on session
+    begin delete from session where id = old.id; end`);
+  const response = await call('GET', '/api/me', { cookie });
+  expect(response.status).toBe(401);
+  expect(await response.json()).toMatchObject({ code: 'SIGNED_OUT' });
 });
 
 test('a short or missing secret is refused', async () => {

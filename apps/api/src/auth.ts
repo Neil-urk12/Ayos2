@@ -24,7 +24,9 @@ const required = (label: string) =>
     .string()
     .trim()
     .min(1, `Enter your ${label}.`)
-    .max(100, `Use at most 100 characters for your ${label}.`);
+    .max(100, `Use at most 100 characters for your ${label}.`)
+    // Line breaks and terminal codes could disguise an account wherever these are printed.
+    .regex(/^\P{Cc}*$/u, `Remove line breaks and control characters from your ${label}.`);
 
 /** What people may say about themselves, at sign-up and when they edit their profile. */
 const profile = z.object({
@@ -52,7 +54,8 @@ export function createAuth({ db, secret, baseURL, webOrigins, sendResetLink }: A
   }
   return betterAuth({
     // With transactions, a sign-up that fails halfway leaves nothing behind. The cost is that it
-    // holds the database's one write lock while the password is hashed, so sign-ups run in turn.
+    // holds the database's one write lock while the password is hashed, so sign-ups, and anything
+    // else that writes, wait their turn.
     database: drizzleAdapter(db, { provider: 'sqlite', schema, transaction: true }),
     secret,
     baseURL,
