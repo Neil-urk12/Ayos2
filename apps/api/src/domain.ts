@@ -39,3 +39,9 @@ export const ANALYSIS_TIMEOUT_MS = 5 * 60 * 1000;
 
 /** What staff decided about a suggested duplicate. */
 export const duplicateDecisions = ['confirmed', 'rejected', 'recurrence'] as const;
+
+/** Who a safety tip is for: a tab in the app, or 'all' for every tab. */
+export const tipAudiences = ['motorists', 'cyclists', 'pedestrians', 'all'] as const;
+
+/** Pictures the app can draw next to a tip. It shows a shield for any other. */
+export const tipIcons = ['shield', 'alert', 'bulb', 'camera', 'droplet', 'pin'] as const;

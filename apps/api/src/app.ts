@@ -15,6 +15,7 @@ import { photoFileRoutes, photoRoutes } from './routes/photos.ts';
 import { reportRoutes } from './routes/reports.ts';
 import { settingsRoutes } from './routes/settings.ts';
 import { staffReportRoutes } from './routes/staff-reports.ts';
+import { tipRoutes } from './routes/tips.ts';
 
 /** What requests need from outside. Built by src/index.ts, and by the tests. */
 export type Services = {
@@ -105,6 +106,7 @@ export function createApp<Bindings extends object>(services: (env: Bindings) => 
   app.route('/api/staff/reports', staffReportRoutes);
   app.route('/api/staff/reports', duplicateRoutes);
   app.route('/api/settings', settingsRoutes);
+  app.route('/api/tips', tipRoutes);
 
   app.notFound((c) => c.json({ code: 'NOT_FOUND', message: 'Not found.' }, 404));
 
