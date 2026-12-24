@@ -81,8 +81,9 @@ async function saveFile<Result>(
   saveRow: (tx: Transaction, key: string) => Promise<Result>,
 ) {
   const key = newKey();
-  await c.get('files').put(key, file, { httpMetadata: { contentType: 'image/jpeg' } });
   try {
+    // Inside, because R2 may have saved the file even if this fails.
+    await c.get('files').put(key, file, { httpMetadata: { contentType: 'image/jpeg' } });
     return await c.get('db').transaction((tx) => saveRow(tx, key));
   } catch (error) {
     await deleteLater(c, reportId, key, AFTER_FAILURE_SECONDS);

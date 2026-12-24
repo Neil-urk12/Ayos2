@@ -333,6 +333,28 @@ test('if R2 can’t save a file, nothing is saved', async () => {
   expect((await row()).analysisStatus).toBeNull();
 });
 
+test('a file R2 saved without saying so is deleted later', async () => {
+  const { as, db, upload, bucket, queue, row } = await setup();
+  muteErrors();
+  await upload('alice', 0, jpeg('photo'));
+  await as('alice', 'PUT', `/reports/${ID}/thumbnail`, jpeg('thumbnail'));
+  const put = bucket.files.put;
+  bucket.files.put = async (...args) => {
+    await put(...args);
+    throw new Error('Connection lost');
+  };
+  queue.sent.length = 0;
+  expect((await upload('alice', 1)).status).toBe(500);
+  expect((await as('alice', 'PUT', `/reports/${ID}/thumbnail`, jpeg('new'))).status).toBe(500);
+  expect(bucket.stored.size).toBe(4);
+
+  expect(queue.sent.map((job) => job.type)).toEqual(['delete-file', 'delete-file']);
+  const tools = { db, files: bucket.files, ai: fakeAi(() => [1]) };
+  for (const job of queue.sent) expect(await queue.deliver(job, tools)).toBe('done');
+  expect([...bucket.stored.values()]).toEqual([jpeg('photo'), jpeg('thumbnail')]);
+  expect((await row()).thumbnailKey).toBe([...bucket.stored.keys()][1]);
+});
+
 test('if the database can’t save a photo, its file is deleted later', async () => {
   const { db, upload, bucket, queue } = await setup();
   muteErrors();
