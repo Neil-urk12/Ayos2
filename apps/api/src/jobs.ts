@@ -30,18 +30,18 @@ type Tools = { db: Database; files: Files; ai: Ai };
 const CHECK_ATTEMPTS = 4;
 
 export async function runJobs(messages: readonly Message[], tools: Tools) {
-  await Promise.all(
-    messages.map(async (message) => {
-      const { body: job, attempts } = message;
-      try {
-        await runJob(job, attempts, tools);
-        message.ack();
-      } catch (error) {
-        console.error(`[jobs] ${job.type} for ${job.reportId} failed:`, loggable(error));
-        message.retry({ delaySeconds: 10 * 2 ** (attempts - 1) });
-      }
-    }),
-  );
+  // One at a time. A Worker can only wait for 6 answers at once, so with more jobs than that, the
+  // ones waiting for the database's write lock could keep the one that has it from finishing.
+  for (const message of messages) {
+    const { body: job, attempts } = message;
+    try {
+      await runJob(job, attempts, tools);
+      message.ack();
+    } catch (error) {
+      console.error(`[jobs] ${job.type} for ${job.reportId} failed:`, loggable(error));
+      message.retry({ delaySeconds: 10 * 2 ** (attempts - 1) });
+    }
+  }
 }
 
 async function runJob(job: Job, attempts: number, tools: Tools) {
