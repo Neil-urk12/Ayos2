@@ -1,5 +1,3 @@
-import { loggable } from './errors.ts';
-
 /*
  * Expo's push service, which hands notifications to Google (and Apple).
  * https://docs.expo.dev/push-notifications/sending-notifications/
@@ -33,7 +31,7 @@ export type PushResult = {
 };
 
 /** Expo refused a whole request. Its own message is left out, because it can quote push tokens. */
-class ExpoError extends Error {
+export class ExpoError extends Error {
   readonly status: number;
 
   constructor(status: number, code = 'no code') {
@@ -44,6 +42,11 @@ class ExpoError extends Error {
   /** It would say the same again. */
   get permanent() {
     return this.status >= 400 && this.status < 500 && this.status !== 429;
+  }
+
+  /** It would say the same to any request. */
+  get badAccessToken() {
+    return this.status === 401 || this.status === 403;
   }
 }
 
@@ -65,30 +68,13 @@ async function post<Data>(path: string, body: unknown, accessToken: string | und
   return answer.data;
 }
 
-/**
- * Sends up to 100 messages and returns what became of each, by its token. Throws if it's worth
- * trying again later.
- */
+/** Sends up to 100 messages in one request, and returns what became of each, by its token. */
 export async function sendPush(
   messages: PushMessage[],
   accessToken: string | undefined,
 ): Promise<[token: string, result: PushResult][]> {
-  try {
-    const results = await post<PushResult[]>('send', messages, accessToken);
-    return messages.flatMap(({ to }, i) => (results[i] ? [[to, results[i]]] : []));
-  } catch (error) {
-    if (!(error instanceof ExpoError && error.permanent)) throw error;
-    // One bad token fails everyone's, such as one from another app. Halving finds it.
-    if (error.status === 400 && messages.length > 1) {
-      const half = Math.ceil(messages.length / 2);
-      return [
-        ...(await sendPush(messages.slice(0, half), accessToken)),
-        ...(await sendPush(messages.slice(half), accessToken)),
-      ];
-    }
-    console.error(`[expo] ${messages.length} notifications weren’t sent:`, loggable(error));
-    return [];
-  }
+  const results = await post<PushResult[]>('send', messages, accessToken);
+  return messages.map(({ to }, i) => [to, results[i]]);
 }
 
 /** What Google said about messages Expo took, by their ids. Ones it doesn't know yet are missing. */
