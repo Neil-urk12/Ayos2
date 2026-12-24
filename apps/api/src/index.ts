@@ -1,6 +1,7 @@
 import { createApp } from './app.ts';
 import { createAuth } from './auth.ts';
 import { createDatabase } from './db/client.ts';
+import { runJobs, type Job } from './jobs.ts';
 
 const app = createApp((env: Env) => {
   const db = createDatabase(env);
@@ -21,7 +22,11 @@ const app = createApp((env: Env) => {
       }
     },
   });
-  return { db, auth, webOrigins };
+  return { db, auth, webOrigins, files: env.PHOTOS, jobs: env.JOBS };
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  queue: (batch, env) =>
+    runJobs(batch.messages, { db: createDatabase(env), files: env.PHOTOS, ai: env.AI }),
+} satisfies ExportedHandler<Env, Job>;

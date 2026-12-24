@@ -1,12 +1,15 @@
-import { bindings, defineConfig } from 'cf/config';
+import { bindings, defineConfig, triggers } from 'cf/config';
 
 import * as entrypoint from './src/index.ts' with { type: 'cf-worker' };
+import type { Job } from './src/jobs.ts';
 
 export default defineConfig(({ mode }) => ({
   worker: {
     name: 'ayos-api',
     entrypoint,
     compatibilityDate: '2026-12-17',
+    // Photo checks give up sooner, in src/jobs.ts. This many retries is for deleting files.
+    triggers: [triggers.queue({ name: 'ayos-jobs', maxBatchTimeout: 1, maxRetries: 10 })],
     observability: { enabled: true, logs: { enabled: true } },
     // Values come from .env locally and from the Worker's secrets once deployed (see .env.example).
     // The URLs aren't sensitive; they're here because they differ in every environment.
@@ -18,7 +21,12 @@ export default defineConfig(({ mode }) => ({
       WEB_ORIGINS: bindings.secret(),
       // Prints password reset links to the console until email is set up. Never in production:
       // anyone who can read the logs could take over an account.
-      LOG_RESET_LINKS: bindings.text(mode === 'development' ? 'true' : 'false'),
+      LOG_RESET_LINKS: bindings.text(mode === 'development' || mode === 'ai' ? 'true' : 'false'),
+      // Report photos. Keep the bucket private: GET /photos/:key serves them, always as a JPEG.
+      PHOTOS: bindings.r2({ name: 'ayos-photos' }),
+      JOBS: bindings.queue<Job>({ name: 'ayos-jobs' }),
+      // Compares photos. It only runs on Cloudflare: see vite.config.ts.
+      AI: bindings.ai({ dev: { remote: true } }),
     },
   },
 }));

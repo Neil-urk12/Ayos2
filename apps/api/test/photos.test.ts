@@ -1,0 +1,369 @@
+// Who may add, see and delete report photos, carried over from "report photos" in
+// firebase/tests/rules.test.mjs, and what happens to the files when something fails.
+import { eq } from 'drizzle-orm';
+import { expect, test, vi } from 'vitest';
+
+import { embeddings, imageScores, photos, reports, user } from '../src/db/schema.ts';
+import { isJpeg, MAX_PHOTO_BYTES, MAX_THUMBNAIL_BYTES } from '../src/photos.ts';
+import { API, fakeAi, jpeg, testApi } from './harness.ts';
+
+const ID = 'AY-ALYCE234';
+
+/** Alice's report, with Bob, a staff member and a guest around it. */
+async function setup() {
+  const api = await testApi();
+  const people = {
+    alice: await api.signUp('alice@example.com'),
+    bob: await api.signUp('bob@example.com'),
+    staff: await api.signUp('staff@example.com', 'staff'),
+    guest: undefined,
+  };
+  type Person = keyof typeof people;
+  const as = async (person: Person, method: string, path: string, body?: unknown) => {
+    const response = await api.call(method, `/api${path}`, { cookie: people[person], body });
+    const text = await response.text();
+    return { status: response.status, body: (text ? JSON.parse(text) : {}) as Record<string, any> };
+  };
+  const filed = await as('alice', 'POST', '/reports', {
+    id: ID,
+    category: 'road',
+    description: '',
+    danger: false,
+    street: 'Rizal St',
+    area: 'Poblacion',
+    latitude: 10.33,
+    longitude: 123.89,
+    accuracy: 5,
+  });
+  expect(filed.status).toBe(201);
+  const upload = (person: Person, position: number | string, file: unknown = jpeg()) =>
+    as(person, 'PUT', `/reports/${ID}/photos/${position}`, file);
+  const row = async () => (await api.db.query.reports.findFirst({ where: eq(reports.id, ID) }))!;
+  return { ...api, as, upload, row, people };
+}
+
+/** Quiet, and returns what was logged. */
+const muteErrors = () => vi.spyOn(console, 'error').mockImplementation(() => {});
+
+test('a reporter can add 3 photos, which anyone can open', async () => {
+  const { app, as, upload } = await setup();
+  for (const position of [2, 0, 1]) {
+    expect((await upload('alice', position, jpeg(`alice ${position}`))).status).toBe(201);
+  }
+  const seen = await as('guest', 'GET', `/reports/${ID}`);
+  expect(seen.body.photos).toMatchObject([
+    { position: 0, mine: false },
+    { position: 1 },
+    { position: 2 },
+  ]);
+  expect(JSON.stringify(seen.body)).not.toMatch(/userId|reporterId|thumbnailKey/);
+  expect((await as('alice', 'GET', `/reports/${ID}`)).body.photos[0].mine).toBe(true);
+
+  const { url } = seen.body.photos[1];
+  expect(url).toMatch(/^http:\/\/localhost:8787\/photos\/[0-9a-f-]{36}\.jpg$/);
+  const file = await app.request(url);
+  expect(file.status).toBe(200);
+  expect(new Uint8Array(await file.arrayBuffer())).toEqual(jpeg('alice 1'));
+  expect(file.headers.get('content-type')).toBe('image/jpeg');
+  expect(file.headers.get('x-content-type-options')).toBe('nosniff');
+});
+
+test('a file that isn’t there is a 404', async () => {
+  const { app } = await setup();
+  const response = await app.request(`${API}/photos/nope.jpg`);
+  expect(response.status).toBe(404);
+  expect(await response.json()).toMatchObject({ code: 'NOT_FOUND' });
+});
+
+test('at most 3 photos per person', async () => {
+  const { upload, bucket } = await setup();
+  for (const position of [3, -1, 1.5, 'x']) {
+    expect(await upload('alice', position)).toMatchObject({
+      status: 400,
+      body: { code: 'INVALID' },
+    });
+  }
+  expect(bucket.stored.size).toBe(0);
+});
+
+test('only people who filed or joined a report can add photos', async () => {
+  const { as, upload, bucket } = await setup();
+  expect((await upload('guest', 0)).status).toBe(401);
+  expect((await upload('bob', 0)).status).toBe(403);
+  // Staff didn't report it either.
+  expect((await upload('staff', 0)).status).toBe(403);
+  expect(bucket.stored.size).toBe(0);
+
+  await as('bob', 'POST', `/reports/${ID}/join`);
+  expect((await upload('bob', 0)).status).toBe(201);
+  // Everyone has their own 3.
+  expect((await upload('alice', 0)).status).toBe(201);
+});
+
+test('photos can’t be added to a report that doesn’t exist', async () => {
+  const { as } = await setup();
+  expect((await as('alice', 'PUT', '/reports/AY-NNNN2345/photos/0', jpeg())).status).toBe(404);
+});
+
+test('a photo can’t be replaced', async () => {
+  const { upload, bucket } = await setup();
+  await upload('alice', 0, jpeg('first'));
+  expect(await upload('alice', 0, jpeg('second'))).toMatchObject({
+    status: 409,
+    body: { code: 'PHOTO_EXISTS' },
+  });
+  expect([...bucket.stored.values()]).toEqual([jpeg('first')]);
+});
+
+test('the same photo sent twice at once is saved once', async () => {
+  const { app, db, people, bucket, queue } = await setup();
+  // The second arrives while the first is being written to R2, past the check that it's free.
+  const put = bucket.files.put;
+  let second: Response | undefined;
+  bucket.files.put = async (...args) => {
+    bucket.files.put = put;
+    second = await send();
+    return put(...args);
+  };
+  const send = async () =>
+    app.request(`${API}/api/reports/${ID}/photos/0`, {
+      method: 'PUT',
+      headers: { cookie: people.alice },
+      body: jpeg() as BodyInit,
+    });
+  const first = await send();
+  expect([first.status, second!.status].sort()).toEqual([201, 409]);
+  expect(await db.select().from(photos)).toHaveLength(1);
+
+  expect(queue.sent.map((job) => job.type).sort()).toEqual(['check-photo', 'delete-file']);
+  const tools = { db, files: bucket.files, ai: fakeAi(() => [1]) };
+  for (const job of queue.sent) expect(await queue.deliver(job, tools)).toBe('done');
+  const [{ key }] = await db.select().from(photos);
+  expect([...bucket.stored.keys()]).toEqual([key]);
+});
+
+test('a photo has to be a JPEG inside, whatever it’s called', async () => {
+  const { upload, as, bucket } = await setup();
+  const files = [
+    Buffer.from('<script>alert(1)</script>'),
+    Buffer.from('https://tracker.example/x.jpg'),
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    // Starts like one.
+    Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from('<script>alert(1)</script>')]),
+    Buffer.alloc(0),
+  ].map((file) => new Uint8Array(file));
+  for (const file of files) {
+    const refused = { status: 400, body: { code: 'NOT_A_JPEG' } };
+    expect(await upload('alice', 0, file)).toMatchObject(refused);
+    expect(await as('alice', 'PUT', `/reports/${ID}/thumbnail`, file)).toMatchObject(refused);
+  }
+  expect(bucket.stored.size).toBe(0);
+});
+
+test('a JPEG needs a size and image data', () => {
+  const whole = jpeg('x');
+  expect(isJpeg(whole)).toBe(true);
+  // From inside a larger buffer, as uploads can be.
+  const larger = new Uint8Array(whole.length + 3);
+  larger.set(whole, 3);
+  expect(isJpeg(larger.subarray(3))).toBe(true);
+
+  const at = (marker: number) => whole.findIndex((b, i) => b === 0xff && whole[i + 1] === marker);
+  expect(isJpeg(whole.slice(0, at(0xda)))).toBe(false);
+  expect(isJpeg(whole.slice(0, at(0xda) + 4))).toBe(false);
+  const noHeight = whole.slice();
+  noHeight.fill(0, at(0xc0) + 5, at(0xc0) + 7);
+  expect(isJpeg(noHeight)).toBe(false);
+  // No frame header at all.
+  const noFrame = whole.slice();
+  noFrame[at(0xc0) + 1] = 0xe5;
+  expect(isJpeg(noFrame)).toBe(false);
+});
+
+test('whatever the app could save in Firestore still fits', () => {
+  const bytesIn = (dataUri: number) =>
+    Math.floor((dataUri - 'data:image/jpeg;base64,'.length) / 4) * 3;
+  expect(MAX_PHOTO_BYTES).toBeGreaterThanOrEqual(bytesIn(900_000));
+  expect(MAX_THUMBNAIL_BYTES).toBeGreaterThanOrEqual(bytesIn(60_000));
+});
+
+test('photos and thumbnails have a size limit', async () => {
+  const { as, upload, bucket } = await setup();
+  const tooLarge = { status: 413, body: { code: 'TOO_LARGE' } };
+  const thumbnail = (size: number) =>
+    as('alice', 'PUT', `/reports/${ID}/thumbnail`, jpeg('', size));
+  expect(await upload('alice', 0, jpeg('', MAX_PHOTO_BYTES + 1))).toMatchObject(tooLarge);
+  expect(await thumbnail(MAX_THUMBNAIL_BYTES + 1)).toMatchObject(tooLarge);
+  expect(bucket.stored.size).toBe(0);
+
+  expect((await upload('alice', 0, jpeg('', MAX_PHOTO_BYTES))).status).toBe(201);
+  expect((await thumbnail(MAX_THUMBNAIL_BYTES)).status).toBe(200);
+  expect([...bucket.stored.values()].map((file) => file.length)).toEqual([
+    MAX_PHOTO_BYTES,
+    MAX_THUMBNAIL_BYTES,
+  ]);
+});
+
+test('only the reporter can set the thumbnail', async () => {
+  const { as, bucket, row } = await setup();
+  const set = (person: 'alice' | 'bob' | 'staff' | 'guest', label = '') =>
+    as(person, 'PUT', `/reports/${ID}/thumbnail`, jpeg(label));
+  await as('bob', 'POST', `/reports/${ID}/join`);
+  expect((await set('guest')).status).toBe(401);
+  expect((await set('bob')).status).toBe(403);
+  expect((await set('staff')).status).toBe(403);
+  expect((await as('guest', 'GET', '/reports')).body.reports[0].thumbnailUrl).toBeNull();
+  expect(bucket.stored.size).toBe(0);
+
+  const { thumbnailUrl } = (await set('alice', 'old')).body;
+  for (const [person, path] of [
+    ['guest', '/reports'],
+    ['alice', '/reports/mine'],
+    ['staff', '/staff/reports'],
+  ] as const) {
+    const { body } = await as(person, 'GET', path);
+    expect(body.reports[0].thumbnailUrl, path).toBe(thumbnailUrl);
+    expect(body.reports[0]).not.toHaveProperty('thumbnailKey');
+  }
+
+  // A new one replaces the file too.
+  const newer = (await set('alice', 'new')).body.thumbnailUrl;
+  expect(newer).not.toBe(thumbnailUrl);
+  expect([...bucket.stored]).toEqual([[(await row()).thumbnailKey, jpeg('new')]]);
+});
+
+test('only the owner or staff can delete a photo', async () => {
+  const { as, upload, bucket } = await setup();
+  await as('bob', 'POST', `/reports/${ID}/join`);
+  const ids: string[] = [];
+  for (const position of [0, 1]) ids.push((await upload('alice', position)).body.id);
+  const remove = (person: 'alice' | 'bob' | 'staff' | 'guest', id: string, report = ID) =>
+    as(person, 'DELETE', `/reports/${report}/photos/${id}`);
+  expect((await remove('guest', ids[0])).status).toBe(401);
+  expect((await remove('bob', ids[0])).status).toBe(403);
+  expect((await remove('alice', ids[0], 'AY-NNNN2345')).status).toBe(404);
+  expect(bucket.stored.size).toBe(2);
+
+  expect((await remove('alice', ids[0])).status).toBe(204);
+  expect((await remove('staff', ids[1])).status).toBe(204);
+  expect((await remove('staff', ids[1])).status).toBe(404);
+  expect(bucket.stored.size).toBe(0);
+  expect((await as('alice', 'GET', `/reports/${ID}`)).body.photos).toEqual([]);
+  // The place is free again.
+  expect((await upload('alice', 0)).status).toBe(201);
+});
+
+test('deleting the reporter’s first photo also deletes what was made from it', async () => {
+  const { as, db, upload, bucket, queue, row } = await setup();
+  const { id } = (await upload('alice', 0)).body;
+  const other = (await upload('alice', 1)).body.id;
+  await as('alice', 'PUT', `/reports/${ID}/thumbnail`, jpeg());
+  await queue.deliver(queue.sent[0], { db, files: bucket.files, ai: fakeAi(() => [1]) });
+  expect((await row()).analysisStatus).toBe('done');
+  expect(await db.select().from(embeddings)).toHaveLength(1);
+  await db.insert(imageScores).values({ reportId: ID, groupId: ID, score: 1 });
+
+  // Another photo leaves them alone.
+  await as('staff', 'DELETE', `/reports/${ID}/photos/${other}`);
+  expect((await row()).thumbnailKey).not.toBeNull();
+  expect(await db.select().from(embeddings)).toHaveLength(1);
+
+  await as('staff', 'DELETE', `/reports/${ID}/photos/${id}`);
+  expect(await row()).toMatchObject({
+    thumbnailKey: null,
+    analysisStatus: null,
+    analysisUpdatedAt: null,
+  });
+  expect(await db.select().from(embeddings)).toHaveLength(0);
+  expect(await db.select().from(imageScores)).toHaveLength(0);
+  expect(bucket.stored.size).toBe(0);
+});
+
+test('if R2 can’t save a file, nothing is saved', async () => {
+  const { db, upload, bucket, row } = await setup();
+  const errors = muteErrors();
+  bucket.failing = 'put';
+  expect((await upload('alice', 0)).status).toBe(500);
+  expect(errors).toHaveBeenCalled();
+  expect(await db.select().from(photos)).toHaveLength(0);
+  expect((await row()).analysisStatus).toBeNull();
+});
+
+test('if the database can’t save a photo, its file is deleted later', async () => {
+  const { db, upload, bucket, queue } = await setup();
+  muteErrors();
+  const transaction = db.transaction;
+  db.transaction = () => Promise.reject(new Error('The database is down'));
+  expect((await upload('alice', 0)).status).toBe(500);
+  db.transaction = transaction;
+  expect(bucket.stored.size).toBe(1);
+
+  const [key] = bucket.stored.keys();
+  expect(queue.sent).toEqual([{ type: 'delete-file', reportId: ID, key }]);
+  const tools = { db, files: bucket.files, ai: fakeAi(() => [1]) };
+  expect(await queue.deliver(queue.sent[0], tools)).toBe('done');
+  expect(bucket.stored.size).toBe(0);
+});
+
+test('a file is kept if the database saved it after all', async () => {
+  const { as, db, upload, bucket, queue } = await setup();
+  muteErrors();
+  const transaction = db.transaction.bind(db);
+  // The connection is lost after the commit, so the API can't tell that it went through.
+  db.transaction = (async (...args: Parameters<typeof transaction>) => {
+    await transaction(...args);
+    throw new Error('Connection lost');
+  }) as typeof db.transaction;
+  await upload('alice', 0);
+  await as('alice', 'PUT', `/reports/${ID}/thumbnail`, jpeg());
+  db.transaction = transaction;
+
+  expect(queue.sent.map((job) => job.type)).toEqual(['delete-file', 'delete-file']);
+  const tools = { db, files: bucket.files, ai: fakeAi(() => [1]) };
+  for (const job of queue.sent) expect(await queue.deliver(job, tools)).toBe('done');
+  expect(bucket.stored.size).toBe(2);
+});
+
+test('a file R2 can’t delete is deleted later', async () => {
+  const { as, db, upload, bucket, queue } = await setup();
+  muteErrors();
+  const { id } = (await upload('alice', 1)).body;
+  bucket.failing = 'delete';
+  expect((await as('alice', 'DELETE', `/reports/${ID}/photos/${id}`)).status).toBe(204);
+  expect(queue.sent).toMatchObject([{ type: 'delete-file', reportId: ID }]);
+
+  const tools = { db, files: bucket.files, ai: fakeAi(() => [1]) };
+  expect(await queue.deliver(queue.sent[0], tools, 9)).toBe('retry');
+  bucket.failing = null;
+  expect(await queue.deliver(queue.sent[0], tools, 10)).toBe('done');
+  expect(bucket.stored.size).toBe(0);
+});
+
+test('staff can see the photos of a whole group, with whose they are', async () => {
+  const { as, db, upload } = await setup();
+  const bob = (await db.query.user.findFirst({ where: eq(user.email, 'bob@example.com') }))!.id;
+  const child = 'AY-CHYLD234';
+  await as('bob', 'POST', '/reports', {
+    id: child,
+    category: 'road',
+    description: '',
+    danger: false,
+    street: 'Rizal St',
+    area: 'Poblacion',
+    latitude: 10.33,
+    longitude: 123.89,
+    accuracy: 5,
+  });
+  await as('bob', 'PUT', `/reports/${child}/photos/0`, jpeg());
+  await upload('alice', 0);
+  await db.update(reports).set({ mergedInto: ID }).where(eq(reports.id, child));
+
+  const path = `/staff/reports/${ID}/photos`;
+  expect((await as('alice', 'GET', path)).status).toBe(403);
+  const { body } = await as('staff', 'GET', path);
+  expect(body.photos).toMatchObject([
+    { reportId: ID, position: 0, url: expect.stringContaining('/photos/') },
+    { reportId: child, position: 0, userId: bob },
+  ]);
+  expect(body.photos[0]).not.toHaveProperty('key');
+});

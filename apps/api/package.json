@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "cf dev",
+    "dev:ai": "cf dev --mode ai",
     "build": "cf build",
     "deploy": "cf deploy",
     "check": "cf workers types && tsc --noEmit",

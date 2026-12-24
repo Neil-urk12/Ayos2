@@ -2,7 +2,7 @@ import { HTTPException } from 'hono/http-exception';
 import { validator } from 'hono/validator';
 import type { z } from 'zod';
 
-type ErrorStatus = 400 | 401 | 403 | 404 | 409;
+type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413;
 
 /** An answer the caller should act on: `code` is for the app, `message` can be shown to people. */
 export class ApiError extends HTTPException {
