@@ -108,6 +108,14 @@ describe('the weights form', () => {
 		expect(form()).toEqual(edited);
 	});
 
+	it('drops unsaved changes when the page closes', async () => {
+		await start();
+		weights.resetDefaults();
+		weights.close();
+		sync();
+		expect([weights.criticalThreshold, weights.savedNotice]).toEqual([70, null]);
+	});
+
 	it('says that saving isn’t possible yet, and keeps the edits', async () => {
 		await start();
 		weights.criticalThreshold = 90;

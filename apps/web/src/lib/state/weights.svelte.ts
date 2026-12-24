@@ -90,6 +90,12 @@ class WeightsState {
 		this.#fill(saved);
 	}
 
+	/** Forgets unsaved edits when the page closes: back on it, they'd look like what's saved. */
+	close() {
+		this.#base = null;
+		this.savedNotice = null;
+	}
+
 	#fill(s: Settings) {
 		for (const factor of this.factors) {
 			factor.weight = s.weights[factor.id];
