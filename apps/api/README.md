@@ -74,6 +74,12 @@ An issue group is a lead report plus the reports staff merged into it.
 
 Errors are JSON: `code` for the app to act on, and a `message` it can show.
 
+Any request can have an `X-Expected-User` header with the id of the person the page thinks is signed
+in, from `/api/me`. If the session is someone else's, the API answers 409 `OTHER_USER` and does
+nothing. The dashboard sends it with every change, because browser tabs share the sign-in cookie: a
+change made in one tab would otherwise be recorded under whoever signed in last from another. It's
+optional, never decides who the caller is, and doesn't apply to `/api/auth/*`.
+
 ## Photos
 
 Photos are at most 675,000 bytes and thumbnails 45,000, which is what the app already shrinks them

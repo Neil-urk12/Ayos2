@@ -6,7 +6,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { createAuth } from '../src/auth.ts';
 import { session } from '../src/db/schema.ts';
 import { requireAdmin, requireStaff, requireUser } from '../src/permissions.ts';
-import { cookieOf, DASHBOARD, PASSWORD, testApi } from './harness.ts';
+import { API, cookieOf, DASHBOARD, PASSWORD, testApi } from './harness.ts';
 
 const ana = { email: 'ana@example.com', password: PASSWORD, name: 'Ana Cruz', lgu: 'Cebu City' };
 
@@ -247,6 +247,58 @@ test('only the dashboard may call the API from a browser', async () => {
     body: { name: 'Hacked' },
   });
   expect(change.status).toBe(403);
+});
+
+test('a change meant for someone else than who’s signed in is refused', async () => {
+  const { app, call, signUp } = await testApi();
+  const changes: string[] = [];
+  app.post('/api/test/change', requireStaff, (c) => {
+    changes.push(c.get('user')!.email);
+    return c.json({});
+  });
+  const idOf = async (cookie: string) =>
+    ((await (await call('GET', '/api/me', { cookie })).json()) as { id: string }).id;
+  const ben = await signUp('ben@example.com', 'staff');
+  const resident = await signUp(ana.email);
+  const benId = await idOf(ben);
+  const change = async (cookie: string | undefined, expectedUser?: string) => {
+    const response = await call('POST', '/api/test/change', { cookie, expectedUser });
+    return [response.status, ((await response.json()) as { code?: string }).code];
+  };
+
+  // The mobile app doesn't send it.
+  expect(await change(ben)).toEqual([200, undefined]);
+  expect(await change(ben, benId)).toEqual([200, undefined]);
+  expect(await change(ben, await idOf(resident))).toEqual([409, 'OTHER_USER']);
+  expect(await change(ben, '')).toEqual([409, 'OTHER_USER']);
+  expect(changes).toEqual(['ben@example.com', 'ben@example.com']);
+
+  // It doesn't make anyone someone else, or signed in.
+  expect(await change(resident, benId)).toEqual([409, 'OTHER_USER']);
+  expect(await change(undefined, benId)).toEqual([401, 'SIGNED_OUT']);
+  expect(changes).toHaveLength(2);
+
+  // Better Auth's own routes don't look at it.
+  const signOut = await call('POST', '/api/auth/sign-out', { cookie: ben, expectedUser: 'other' });
+  expect(signOut.status).toBe(200);
+});
+
+test('the dashboard may send the header for that', async () => {
+  const { app } = await testApi();
+  const ask = async (origin: string) => {
+    const { status, headers } = await app.request(`${API}/api/staff/reports/AY-1/restore`, {
+      method: 'OPTIONS',
+      headers: {
+        origin,
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'content-type,x-expected-user',
+      },
+    });
+    const allowed = headers.get('access-control-allow-headers')?.split(',');
+    return [status, headers.get('access-control-allow-origin'), allowed];
+  };
+  expect(await ask(DASHBOARD)).toEqual([204, DASHBOARD, ['content-type', 'x-expected-user']]);
+  expect((await ask('https://evil.example'))[1]).toBeNull();
 });
 
 test('each role reaches only what it should, and a role change applies straight away', async () => {

@@ -2,6 +2,7 @@ import type { MiddlewareHandler } from 'hono';
 
 import type { AppEnv } from './app.ts';
 import type { UserRole } from './domain.ts';
+import { ApiError } from './http.ts';
 
 /**
  * Who may call a route. These replace isResident(), isStaff() and isAdmin() in
@@ -22,3 +23,22 @@ function allow(roles?: readonly UserRole[]): MiddlewareHandler<AppEnv> {
 export const requireUser = allow();
 export const requireStaff = allow(['staff', 'admin']);
 export const requireAdmin = allow(['admin']);
+
+/**
+ * Refuses a request meant for someone else than who's signed in. Browser tabs share the cookie, so
+ * after another person signs in from one tab, a change made in the other would be recorded under
+ * their name. A page can prevent that by sending the id of who it thinks is signed in. The header
+ * says nothing about who the caller is: that only comes from the session.
+ */
+export const sameUser: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const expected = c.req.header('x-expected-user');
+  const user = c.get('user');
+  if (user && expected !== undefined && expected !== user.id) {
+    throw new ApiError(
+      409,
+      'OTHER_USER',
+      'Someone else signed in from this browser, so nothing was changed.',
+    );
+  }
+  await next();
+};

@@ -45,7 +45,13 @@ export async function testDatabase(): Promise<Database> {
 }
 
 /** `body` is sent as JSON, or as it is if it's bytes. */
-type CallOptions = { body?: unknown; cookie?: string; ip?: string; origin?: string };
+type CallOptions = {
+  body?: unknown;
+  cookie?: string;
+  ip?: string;
+  origin?: string;
+  expectedUser?: string;
+};
 
 /** The whole API on an empty database. */
 export async function testApi() {
@@ -66,7 +72,7 @@ export async function testApi() {
   let calls = 0;
   async function call(method: string, path: string, options: CallOptions = {}) {
     calls += 1;
-    const { body, cookie, origin = DASHBOARD } = options;
+    const { body, cookie, origin = DASHBOARD, expectedUser } = options;
     const isBytes = body instanceof Uint8Array;
     return app.request(`${API}${path}`, {
       method,
@@ -78,6 +84,7 @@ export async function testApi() {
           ? {}
           : { 'content-type': isBytes ? 'image/jpeg' : 'application/json' }),
         ...(cookie ? { cookie } : {}),
+        ...(expectedUser === undefined ? {} : { 'x-expected-user': expectedUser }),
       },
       body: body === undefined || isBytes ? (body as BodyInit | undefined) : JSON.stringify(body),
     });
