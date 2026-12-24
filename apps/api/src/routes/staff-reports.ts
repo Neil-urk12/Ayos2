@@ -1,4 +1,4 @@
-import { and, desc, eq, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { AppEnv } from '../app.ts';
 import type { Database } from '../db/client.ts';
 import { reports } from '../db/schema.ts';
-import { openStatuses } from '../domain.ts';
+import { ANALYSIS_TIMEOUT_MS, openStatuses } from '../domain.ts';
 import { ApiError, jsonBody } from '../http.ts';
 import { requireStaff } from '../permissions.ts';
 import { listPhotos, photoUrl, withThumbnail } from '../photos.ts';
@@ -178,6 +178,31 @@ export const staffReportRoutes = new Hono<AppEnv>()
         fixReviewedCount: Math.max(lead.fixReviewedCount, Math.min(seen, lead.confirmFixed)),
       }),
       eq(reports.id, id),
+    );
+    return c.json({ reports: group.map((report) => withThumbnail(c, report)) });
+  })
+
+  /**
+   * Clears "Needs manual check": staff looked at the photos whose check failed or timed out. Others
+   * in the group are left alone, so one that's still running can finish.
+   */
+  .post('/:id/photos-checked', async (c) => {
+    const now = new Date();
+    const group = await updateGroup(
+      c.get('db'),
+      c.req.param('id'),
+      () => ({
+        analysisStatus: 'checked',
+        analysisCheckedBy: c.get('user')!.id,
+        analysisUpdatedAt: now,
+      }),
+      or(
+        eq(reports.analysisStatus, 'failed'),
+        and(
+          eq(reports.analysisStatus, 'pending'),
+          lt(reports.analysisUpdatedAt, new Date(now.getTime() - ANALYSIS_TIMEOUT_MS)),
+        ),
+      ),
     );
     return c.json({ reports: group.map((report) => withThumbnail(c, report)) });
   });

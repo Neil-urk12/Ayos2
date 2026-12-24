@@ -34,5 +34,8 @@ export const confirmationValues = ['still_there', 'fixed'] as const;
 /** How a report's photo check went; 'checked' once staff looked at the photo by eye. */
 export const analysisStatuses = ['pending', 'done', 'failed', 'checked'] as const;
 
+/** A photo check still pending after this long has timed out, and staff check the photo instead. */
+export const ANALYSIS_TIMEOUT_MS = 5 * 60 * 1000;
+
 /** What staff decided about a suggested duplicate. */
 export const duplicateDecisions = ['confirmed', 'rejected', 'recurrence'] as const;

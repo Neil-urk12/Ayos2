@@ -56,6 +56,7 @@ async function setup() {
 }
 
 const actions = [
+  ['photos-checked', undefined],
   ['status', { status: 'verified' }],
   ['severity', { severity: 4 }],
   ['note', { note: 'Crew is on the way' }],
@@ -238,4 +239,30 @@ test('keeping an issue open reviews only the “Looks fixed” answers staff saw
   // From a page that hasn't caught up.
   await act(`${LEAD}/keep-open`, { seen: 1 });
   expect((await row(LEAD)).fixReviewedCount).toBe(3);
+});
+
+test('checking the photos by eye clears failed and timed-out checks only', async () => {
+  const { act, row, change, idOf } = await setup();
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+  const flags = async () => {
+    const { reports: group } = (await act(`${LEAD}/photos-checked`)).body;
+    return group.map((report: { analysisStatus: string }) => report.analysisStatus);
+  };
+  await change(LEAD, { analysisStatus: 'failed', analysisError: 'Couldn’t analyse the photo' });
+  // Still running.
+  await change(CHILD, { analysisStatus: 'pending', analysisUpdatedAt: minutesAgo(4) });
+  await change(OTHER, { analysisStatus: 'failed' });
+  expect((await flags()).sort()).toEqual(['checked', 'pending']);
+  expect(await row(LEAD)).toMatchObject({
+    analysisStatus: 'checked',
+    analysisCheckedBy: await idOf('staff@example.com'),
+  });
+  expect((await row(LEAD)).analysisUpdatedAt!.getTime()).toBeGreaterThan(minutesAgo(1).getTime());
+  expect((await row(CHILD)).analysisCheckedBy).toBeNull();
+  expect((await row(OTHER)).analysisStatus).toBe('failed');
+
+  await change(CHILD, { analysisUpdatedAt: minutesAgo(6) });
+  expect(await flags()).toEqual(['checked', 'checked']);
+  await change(LEAD, { analysisStatus: 'done' });
+  expect((await flags()).sort()).toEqual(['checked', 'done']);
 });
