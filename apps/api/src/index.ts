@@ -1,7 +1,15 @@
 import { createApp } from './app.ts';
 import { createAuth } from './auth.ts';
 import { createDatabase } from './db/client.ts';
-import { runJobs, type Job } from './jobs.ts';
+import { runJobs, type Job, type Jobs } from './jobs.ts';
+
+/** Notifications have their own queue, so that they and photo checks never wait for each other. */
+const queues = (env: Env): Jobs => ({
+  send(job, options) {
+    const isNotification = job.type === 'notify' || job.type === 'check-receipts';
+    return (isNotification ? env.NOTIFICATIONS : env.JOBS).send(job, options);
+  },
+});
 
 const app = createApp((env: Env) => {
   const db = createDatabase(env);
@@ -22,7 +30,7 @@ const app = createApp((env: Env) => {
       }
     },
   });
-  return { db, auth, webOrigins, files: env.PHOTOS, jobs: env.JOBS };
+  return { db, auth, webOrigins, files: env.PHOTOS, jobs: queues(env) };
 });
 
 export default {
@@ -34,5 +42,11 @@ export default {
     return answer;
   },
   queue: (batch, env) =>
-    runJobs(batch.messages, { db: createDatabase(env), files: env.PHOTOS, ai: env.AI }),
+    runJobs(batch.messages, {
+      db: createDatabase(env),
+      files: env.PHOTOS,
+      ai: env.AI,
+      jobs: queues(env),
+      expoToken: env.EXPO_ACCESS_TOKEN,
+    }),
 } satisfies ExportedHandler<Env, Job>;

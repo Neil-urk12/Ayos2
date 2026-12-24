@@ -22,6 +22,13 @@ export const reportStatuses = [
   'removed',
 ] as const;
 export type ReportStatus = (typeof reportStatuses)[number];
+export const statusLabels: Record<ReportStatus, string> = {
+  received: 'Received',
+  verified: 'Verified',
+  in_progress: 'In progress',
+  resolved: 'Resolved',
+  removed: 'Removed',
+};
 /** Still being worked on: what the map and the queue show. */
 export const openStatuses = ['received', 'verified', 'in_progress'] as const;
 

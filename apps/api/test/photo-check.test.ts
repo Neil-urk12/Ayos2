@@ -322,7 +322,14 @@ test('a failed check is tried again after 10, 20 and 40 seconds', async () => {
       ack: () => {},
       retry: (options: { delaySeconds: number }) => void delays.push(options.delaySeconds),
     };
-    await runJobs([message], { db, files: bucket.files, ai: failingAi });
+    const tools = {
+      db,
+      files: bucket.files,
+      ai: failingAi,
+      jobs: queue.jobs,
+      expoToken: undefined,
+    };
+    await runJobs([message], tools);
   }
   expect(delays).toEqual([10, 20, 40]);
 });
@@ -342,7 +349,7 @@ test('a check is tried again if giving up on it can’t be saved', async () => {
 });
 
 test('jobs in a batch run one at a time, and one that fails doesn’t stop the rest', async () => {
-  const { db, bucket } = await setup();
+  const { db, bucket, queue } = await setup();
   muteErrors();
   let running = 0;
   const log: string[] = [];
@@ -363,7 +370,7 @@ test('jobs in a batch run one at a time, and one that fails doesn’t stop the r
     ack: () => void outcomes.push('done'),
     retry: () => void outcomes.push('retry'),
   }));
-  await runJobs(messages, { db, files, ai: failingAi });
+  await runJobs(messages, { db, files, ai: failingAi, jobs: queue.jobs, expoToken: undefined });
   expect(log).toEqual(['a.jpg: 1 running', 'b.jpg: 1 running', 'c.jpg: 1 running']);
   expect(outcomes).toEqual(['done', 'retry', 'done']);
 });

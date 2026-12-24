@@ -125,6 +125,8 @@ function fakeBucket() {
   return bucket;
 }
 
+type Tools = Parameters<typeof runJobs>[1];
+
 /** The queue. Jobs wait in `sent` until a test delivers them. */
 function fakeQueue() {
   const sent: Job[] = [];
@@ -142,7 +144,11 @@ function fakeQueue() {
       },
     },
     /** Delivers a job as the queue would, and returns whether it was done or has to be retried. */
-    async deliver(job: Job, tools: Parameters<typeof runJobs>[1], attempts = 1) {
+    async deliver(
+      job: Job,
+      tools: Pick<Tools, 'db' | 'files' | 'ai'> & Partial<Tools>,
+      attempts = 1,
+    ) {
       let outcome: 'neither' | 'done' | 'retry' = 'neither';
       const message = {
         body: job,
@@ -150,7 +156,7 @@ function fakeQueue() {
         ack: () => void (outcome = 'done'),
         retry: () => void (outcome = 'retry'),
       };
-      await runJobs([message], tools);
+      await runJobs([message], { jobs: queue.jobs, expoToken: undefined, ...tools });
       return outcome;
     },
   };

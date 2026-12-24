@@ -8,6 +8,7 @@ import { distanceMeters } from '../distance.ts';
 import { duplicateDecisions, REOPEN_NOTE } from '../domain.ts';
 import { inGroup, requireLead } from '../groups.ts';
 import { ApiError, jsonBody } from '../http.ts';
+import { announce } from '../notifications.ts';
 import { requireStaff } from '../permissions.ts';
 import { withThumbnail } from '../photos.ts';
 
@@ -157,6 +158,11 @@ export const duplicateRoutes = new Hono<AppEnv>()
         .returning();
       return [...grown, ...merged, ...moved];
     });
+    // The only news is which group a report is in now.
+    await announce(
+      c,
+      changed.map((report) => ({ before: { ...report, mergedInto: null }, after: report })),
+    );
     return c.json({ reports: changed.map((report) => withThumbnail(c, report)) });
   })
 
@@ -167,7 +173,7 @@ export const duplicateRoutes = new Hono<AppEnv>()
   .post('/:id/unmerge', jsonBody(z.strictObject({ reportId: z.string() })), async (c) => {
     const groupId = c.req.param('id');
     const { reportId } = c.req.valid('json');
-    const changed = await c.get('db').transaction(async (tx) => {
+    const { before, group, split } = await c.get('db').transaction(async (tx) => {
       const [report] = await tx.select().from(reports).where(eq(reports.id, reportId));
       if (!report) throw new ApiError(404, 'NOT_FOUND', 'That report no longer exists.');
       // Someone else may have unmerged it already. Taking its count off twice would be wrong.
@@ -175,7 +181,7 @@ export const duplicateRoutes = new Hono<AppEnv>()
         throw new ApiError(409, 'NOT_MERGED', `${reportId} is no longer merged into ${groupId}.`);
       }
       const { preMerge } = report;
-      const split = await tx
+      const [split] = await tx
         .update(reports)
         .set({
           mergedInto: null,
@@ -218,7 +224,9 @@ export const duplicateRoutes = new Hono<AppEnv>()
           target: [duplicateSuggestions.reportId, duplicateSuggestions.groupId],
           set: undone,
         });
-      return [...group, ...split];
+      return { before: report, group, split };
     });
-    return c.json({ reports: changed.map((report) => withThumbnail(c, report)) });
+    // Its own status and note are back, which can differ from the group's.
+    await announce(c, [{ before, after: split }]);
+    return c.json({ reports: [...group, split].map((report) => withThumbnail(c, report)) });
   });

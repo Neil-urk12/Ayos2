@@ -9,7 +9,11 @@ export default defineConfig(({ mode }) => ({
     entrypoint,
     compatibilityDate: '2026-12-17',
     // Photo checks give up sooner, in src/jobs.ts. This many retries is for deleting files.
-    triggers: [triggers.queue({ name: 'ayos-jobs', maxBatchTimeout: 1, maxRetries: 10 })],
+    triggers: [
+      triggers.queue({ name: 'ayos-jobs', maxBatchTimeout: 1, maxRetries: 10 }),
+      // Retries for almost 3 hours, in case Expo is down.
+      triggers.queue({ name: 'ayos-notifications', maxBatchTimeout: 1, maxRetries: 10 }),
+    ],
     observability: { enabled: true, logs: { enabled: true } },
     // Values come from .env locally and from the Worker's secrets once deployed (see .env.example).
     // The URLs aren't sensitive; they're here because they differ in every environment.
@@ -25,6 +29,9 @@ export default defineConfig(({ mode }) => ({
       // Report photos. Keep the bucket private: GET /photos/:key serves them, always as a JPEG.
       PHOTOS: bindings.r2({ name: 'ayos-photos' }),
       JOBS: bindings.queue<Job>({ name: 'ayos-jobs' }),
+      NOTIFICATIONS: bindings.queue<Job>({ name: 'ayos-notifications' }),
+      // Only needed if the Expo project requires it for sending notifications.
+      EXPO_ACCESS_TOKEN: bindings.secret(),
       // Compares photos. It only runs on Cloudflare: see vite.config.ts.
       AI: bindings.ai({ dev: { remote: true } }),
     },

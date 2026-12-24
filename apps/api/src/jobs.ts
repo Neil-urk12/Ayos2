@@ -4,6 +4,7 @@ import type { Database } from './db/client.ts';
 import { photos, reports } from './db/schema.ts';
 import type { Ai } from './embedding.ts';
 import { loggable } from './errors.ts';
+import { checkReceipts, notify, type Announcement } from './notifications.ts';
 import { checkPhoto, failCheck, type PhotoCheck } from './photo-check.ts';
 import type { Files } from './photos.ts';
 
@@ -11,7 +12,10 @@ import type { Files } from './photos.ts';
 export type Job =
   | ({ type: 'check-photo' } & PhotoCheck)
   /** Deletes a file in R2 that `reportId` no longer uses. */
-  | { type: 'delete-file'; reportId: string; key: string };
+  | { type: 'delete-file'; reportId: string; key: string }
+  | ({ type: 'notify' } & Announcement)
+  /** Looks up whether notifications arrived; `receipts` has each one's push token by its id. */
+  | { type: 'check-receipts'; receipts: Record<string, string> };
 
 /** The part of the queue this uses. */
 export type Jobs = { send(job: Job, options?: { delaySeconds: number }): Promise<unknown> };
@@ -24,7 +28,7 @@ type Message = {
   retry(options: { delaySeconds: number }): void;
 };
 
-type Tools = { db: Database; files: Files; ai: Ai };
+type Tools = { db: Database; files: Files; ai: Ai; jobs: Jobs; expoToken: string | undefined };
 
 /**
  * The waits between them add up to 70 seconds, so that staff usually hear of a failed check within
@@ -41,7 +45,8 @@ export async function runJobs(messages: readonly Message[], tools: Tools) {
       await runJob(job, attempts, tools);
       message.ack();
     } catch (error) {
-      console.error(`[jobs] ${job.type} for ${job.reportId} failed:`, loggable(error));
+      const about = 'reportId' in job ? ` for ${job.reportId}` : '';
+      console.error(`[jobs] ${job.type}${about} failed:`, loggable(error));
       message.retry({ delaySeconds: 10 * 2 ** (attempts - 1) });
     }
   }
@@ -49,6 +54,8 @@ export async function runJobs(messages: readonly Message[], tools: Tools) {
 
 async function runJob(job: Job, attempts: number, tools: Tools) {
   if (job.type === 'delete-file') return deleteUnusedFile(tools, job);
+  if (job.type === 'notify') return notify(tools, job);
+  if (job.type === 'check-receipts') return checkReceipts(tools, job);
   try {
     await checkPhoto(tools, job);
   } catch (error) {
