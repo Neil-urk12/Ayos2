@@ -22,10 +22,16 @@ import {
  * Report photos: files in R2, and rows in the database that say whose they are. A file is saved
  * before its row and deleted after it, so a row always has its file. A file left without a row is
  * deleted by a job.
+ *
+ * When a transaction fails, its changes may have been saved all the same: the connection can be lost
+ * just after. So whatever should follow them is then sent as jobs, which look at what was saved.
  */
 
 type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 type C = Context<AppEnv>;
+
+/** How long jobs wait after a failed transaction, so that it's over by the time they look. */
+const AFTER_FAILURE_SECONDS = 60;
 
 const photoExists = () =>
   new ApiError(409, 'PHOTO_EXISTS', 'You’ve already added photos to this report.');
@@ -59,6 +65,14 @@ async function findReport(db: Database | Transaction, id: string, userId: string
   return report;
 }
 
+/** The thumbnail is made from the reporter's first photo, and staff delete it by deleting that. */
+async function requireFirstPhoto(db: Database | Transaction, reportId: string, userId: string) {
+  const photo = await db.query.photos.findFirst({
+    where: (t) => and(eq(t.reportId, reportId), eq(t.userId, userId), eq(t.position, 0)),
+  });
+  if (!photo) throw new ApiError(409, 'NO_PHOTO', 'Add a photo to this report first.');
+}
+
 /** Saves a file in R2, then what points to it in the database. */
 async function saveFile<Result>(
   c: C,
@@ -71,9 +85,7 @@ async function saveFile<Result>(
   try {
     return await c.get('db').transaction((tx) => saveRow(tx, key));
   } catch (error) {
-    // If the connection was lost, the row may still be saved, so the job looks again once any
-    // transaction is over.
-    await deleteLater(c, reportId, key, 60);
+    await deleteLater(c, reportId, key, AFTER_FAILURE_SECONDS);
     throw error;
   }
 }
@@ -132,7 +144,8 @@ export const photoRoutes = new Hono<AppEnv>()
     if (taken) throw photoExists();
 
     const startsCheck = report.reporterId === userId && position === 0;
-    const photo = await saveFile(c, reportId, file, async (tx, key) => {
+    let photoId: string | undefined;
+    const saving = saveFile(c, reportId, file, async (tx, key) => {
       // The report may have gone meanwhile, or the same photo may have been sent twice at once.
       await findReport(tx, reportId, userId);
       const [added] = await tx
@@ -141,6 +154,7 @@ export const photoRoutes = new Hono<AppEnv>()
         .onConflictDoNothing()
         .returning();
       if (!added) throw photoExists();
+      photoId = added.id;
       if (startsCheck) {
         await clearCheck(tx, reportId);
         // Pending first: if the check never runs, the dashboard sees it time out.
@@ -156,13 +170,22 @@ export const photoRoutes = new Hono<AppEnv>()
       }
       return added;
     });
+    const photo = await saving.catch(async (error: unknown) => {
+      if (startsCheck && photoId) {
+        await startCheck(c, { reportId, photoId }, AFTER_FAILURE_SECONDS);
+      }
+      throw error;
+    });
 
     if (startsCheck) await startCheck(c, { reportId, photoId: photo.id });
     const { id, key, createdAt } = photo;
     return c.json({ id, url: photoUrl(c, key), position, mine: true, createdAt }, 201);
   })
 
-  /** Sets the small copy of the reporter's first photo that lists and the map show. */
+  /**
+   * Sets the small copy of the reporter's first photo that lists and the map show. That photo has to
+   * be there already.
+   */
   .put('/:id/thumbnail', requireUser, maxSize(MAX_THUMBNAIL_BYTES), async (c) => {
     const { id: userId } = c.get('user')!;
     const reportId = c.req.param('id');
@@ -171,10 +194,20 @@ export const photoRoutes = new Hono<AppEnv>()
     if (reporterId !== userId) {
       throw new ApiError(403, 'FORBIDDEN', 'Only the person who filed a report can do that.');
     }
-    const { key, oldKey } = await saveFile(c, reportId, file, async (tx, newThumbnail) => {
+    // Before saving the file, and again below in case the photo is deleted meanwhile.
+    await requireFirstPhoto(c.get('db'), reportId, userId);
+
+    let oldKey: string | null = null;
+    const saving = saveFile(c, reportId, file, async (tx, newThumbnail) => {
       const before = await findReport(tx, reportId, userId);
+      await requireFirstPhoto(tx, reportId, userId);
+      oldKey = before.thumbnailKey;
       await tx.update(reports).set({ thumbnailKey: newThumbnail }).where(eq(reports.id, reportId));
-      return { key: newThumbnail, oldKey: before.thumbnailKey };
+      return newThumbnail;
+    });
+    const key = await saving.catch(async (error: unknown) => {
+      if (oldKey) await deleteLater(c, reportId, oldKey, AFTER_FAILURE_SECONDS);
+      throw error;
     });
     await deleteFiles(c, reportId, [oldKey]);
     return c.json({ thumbnailUrl: photoUrl(c, key) });
@@ -187,7 +220,8 @@ export const photoRoutes = new Hono<AppEnv>()
   .delete('/:id/photos/:photoId', requireUser, async (c) => {
     const user = c.get('user')!;
     const reportId = c.req.param('id');
-    const keys = await c.get('db').transaction(async (tx) => {
+    let keys: string[] = [];
+    const deleting = c.get('db').transaction(async (tx) => {
       const [photo] = await tx
         .select()
         .from(photos)
@@ -196,9 +230,11 @@ export const photoRoutes = new Hono<AppEnv>()
       if (photo.userId !== user.id && user.role === 'resident') {
         throw new ApiError(403, 'FORBIDDEN', 'You can only delete your own photos.');
       }
+      keys = [photo.key];
       await tx.delete(photos).where(eq(photos.id, photo.id));
       const report = await findReport(tx, reportId, user.id);
-      if (photo.userId !== report.reporterId || photo.position !== 0) return [photo.key];
+      if (photo.userId !== report.reporterId || photo.position !== 0) return;
+      if (report.thumbnailKey) keys.push(report.thumbnailKey);
       await clearCheck(tx, reportId);
       // How alike other reports were to this photo.
       await tx.delete(imageScores).where(eq(imageScores.groupId, reportId));
@@ -212,16 +248,19 @@ export const photoRoutes = new Hono<AppEnv>()
           analysisCheckedBy: null,
         })
         .where(eq(reports.id, reportId));
-      return [photo.key, report.thumbnailKey];
+    });
+    await deleting.catch(async (error: unknown) => {
+      for (const key of keys) await deleteLater(c, reportId, key, AFTER_FAILURE_SECONDS);
+      throw error;
     });
     await deleteFiles(c, reportId, keys);
     return c.body(null, 204);
   });
 
 /** Queues the check. The photo is saved either way, so a queue that's down doesn't fail the upload. */
-async function startCheck(c: C, check: { reportId: string; photoId: string }) {
+async function startCheck(c: C, check: { reportId: string; photoId: string }, delaySeconds = 0) {
   try {
-    await c.get('jobs').send({ type: 'check-photo', ...check });
+    await c.get('jobs').send({ type: 'check-photo', ...check }, { delaySeconds });
   } catch (error) {
     console.error(`[photos] Couldn’t queue the check for ${check.reportId}:`, loggable(error));
     // If this fails too, the report stays pending, and the dashboard sees it time out.
@@ -233,9 +272,9 @@ async function startCheck(c: C, check: { reportId: string; photoId: string }) {
 
 /**
  * The files themselves, for anyone with the URL. Always sent as a JPEG that browsers mustn't
- * second-guess, or an upload could run as a page on this address.
+ * second-guess, or an upload could run as a page on this address. Only looks for names newKey makes.
  */
-export const photoFileRoutes = new Hono<AppEnv>().get('/:key', async (c) => {
+export const photoFileRoutes = new Hono<AppEnv>().get('/:key{[0-9a-f-]{36}\\.jpg}', async (c) => {
   const file = await c.get('files').get(c.req.param('key'));
   if (!file) return c.notFound();
   return c.body(await file.arrayBuffer(), 200, {

@@ -1,7 +1,7 @@
 // Who may add, see and delete report photos, carried over from "report photos" in
 // firebase/tests/rules.test.mjs, and what happens to the files when something fails.
 import { eq } from 'drizzle-orm';
-import { expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import { embeddings, imageScores, photos, reports, user } from '../src/db/schema.ts';
 import { isJpeg, MAX_PHOTO_BYTES, MAX_THUMBNAIL_BYTES } from '../src/photos.ts';
@@ -66,13 +66,21 @@ test('a reporter can add 3 photos, which anyone can open', async () => {
   expect(new Uint8Array(await file.arrayBuffer())).toEqual(jpeg('alice 1'));
   expect(file.headers.get('content-type')).toBe('image/jpeg');
   expect(file.headers.get('x-content-type-options')).toBe('nosniff');
+  expect(file.headers.get('cache-control')).toContain('immutable');
 });
 
 test('a file that isn’t there is a 404', async () => {
-  const { app } = await setup();
-  const response = await app.request(`${API}/photos/nope.jpg`);
+  const { app, bucket } = await setup();
+  const response = await app.request(`${API}/photos/${crypto.randomUUID()}.jpg`);
   expect(response.status).toBe(404);
   expect(await response.json()).toMatchObject({ code: 'NOT_FOUND' });
+
+  // R2 throws for names over 1,024 bytes, so it's only asked for names this API could have made.
+  const get = vi.spyOn(bucket.files, 'get');
+  for (const key of ['a'.repeat(1025), 'nope.jpg', `${crypto.randomUUID()}.html`]) {
+    expect((await app.request(`${API}/photos/${key}`)).status).toBe(404);
+  }
+  expect(get).not.toHaveBeenCalled();
 });
 
 test('at most 3 photos per person', async () => {
@@ -205,7 +213,7 @@ test('photos and thumbnails have a size limit', async () => {
 });
 
 test('only the reporter can set the thumbnail', async () => {
-  const { as, bucket, row } = await setup();
+  const { as, bucket, row, upload } = await setup();
   const set = (person: 'alice' | 'bob' | 'staff' | 'guest', label = '') =>
     as(person, 'PUT', `/reports/${ID}/thumbnail`, jpeg(label));
   await as('bob', 'POST', `/reports/${ID}/join`);
@@ -215,6 +223,7 @@ test('only the reporter can set the thumbnail', async () => {
   expect((await as('guest', 'GET', '/reports')).body.reports[0].thumbnailUrl).toBeNull();
   expect(bucket.stored.size).toBe(0);
 
+  await upload('alice', 0, jpeg('photo'));
   const { thumbnailUrl } = (await set('alice', 'old')).body;
   for (const [person, path] of [
     ['guest', '/reports'],
@@ -229,7 +238,40 @@ test('only the reporter can set the thumbnail', async () => {
   // A new one replaces the file too.
   const newer = (await set('alice', 'new')).body.thumbnailUrl;
   expect(newer).not.toBe(thumbnailUrl);
-  expect([...bucket.stored]).toEqual([[(await row()).thumbnailKey, jpeg('new')]]);
+  expect([...bucket.stored.values()]).toEqual([jpeg('photo'), jpeg('new')]);
+  expect([...bucket.stored.keys()][1]).toBe((await row()).thumbnailKey);
+});
+
+test('the thumbnail needs the reporter’s first photo', async () => {
+  const { as, upload, bucket, row, queue, db } = await setup();
+  const set = () => as('alice', 'PUT', `/reports/${ID}/thumbnail`, jpeg('thumbnail'));
+  const refused = { status: 409, body: { code: 'NO_PHOTO' } };
+  // Neither someone else's first photo nor their own second one will do.
+  await as('bob', 'POST', `/reports/${ID}/join`);
+  await upload('bob', 0);
+  await upload('alice', 1);
+  expect(await set()).toMatchObject(refused);
+  expect(bucket.stored.size).toBe(2);
+
+  // Once staff delete the photo, the thumbnail can't be put back.
+  const { id } = (await upload('alice', 0)).body;
+  expect((await set()).status).toBe(200);
+  await as('staff', 'DELETE', `/reports/${ID}/photos/${id}`);
+  expect(await set()).toMatchObject(refused);
+
+  // Not even if they delete it while the thumbnail is being written to R2.
+  const again = (await upload('alice', 0)).body.id;
+  const put = bucket.files.put;
+  bucket.files.put = async (...args) => {
+    bucket.files.put = put;
+    await as('staff', 'DELETE', `/reports/${ID}/photos/${again}`);
+    return put(...args);
+  };
+  expect(await set()).toMatchObject(refused);
+  expect((await row()).thumbnailKey).toBeNull();
+  const tools = { db, files: bucket.files, ai: fakeAi(() => [1]) };
+  expect(await queue.deliver(queue.sent.at(-1)!, tools)).toBe('done');
+  expect(bucket.stored.size).toBe(2);
 });
 
 test('only the owner or staff can delete a photo', async () => {
@@ -268,10 +310,12 @@ test('deleting the reporter’s first photo also deletes what was made from it',
   expect((await row()).thumbnailKey).not.toBeNull();
   expect(await db.select().from(embeddings)).toHaveLength(1);
 
+  await db.update(reports).set({ analysisCheckedBy: (await row()).reporterId });
   await as('staff', 'DELETE', `/reports/${ID}/photos/${id}`);
   expect(await row()).toMatchObject({
     thumbnailKey: null,
     analysisStatus: null,
+    analysisCheckedBy: null,
     analysisUpdatedAt: null,
   });
   expect(await db.select().from(embeddings)).toHaveLength(0);
@@ -300,28 +344,69 @@ test('if the database can’t save a photo, its file is deleted later', async ()
 
   const [key] = bucket.stored.keys();
   expect(queue.sent).toEqual([{ type: 'delete-file', reportId: ID, key }]);
+  // The transaction may not be over yet.
+  expect(queue.delays).toEqual([60]);
   const tools = { db, files: bucket.files, ai: fakeAi(() => [1]) };
   expect(await queue.deliver(queue.sent[0], tools)).toBe('done');
   expect(bucket.stored.size).toBe(0);
 });
 
-test('a file is kept if the database saved it after all', async () => {
-  const { as, db, upload, bucket, queue } = await setup();
-  muteErrors();
-  const transaction = db.transaction.bind(db);
-  // The connection is lost after the commit, so the API can't tell that it went through.
-  db.transaction = (async (...args: Parameters<typeof transaction>) => {
-    await transaction(...args);
-    throw new Error('Connection lost');
-  }) as typeof db.transaction;
-  await upload('alice', 0);
-  await as('alice', 'PUT', `/reports/${ID}/thumbnail`, jpeg());
-  db.transaction = transaction;
+describe('when the connection is lost just after a change is saved', () => {
+  /** Changes are saved, or rolled back, but the API is told that they failed. */
+  async function losing(outcome: 'saved' | 'rolled back') {
+    const api = await setup();
+    const { db, bucket, queue } = api;
+    muteErrors();
+    const { id } = (await api.upload('alice', 0)).body;
+    const thumbnail = (label: string) =>
+      api.as('alice', 'PUT', `/reports/${ID}/thumbnail`, jpeg(label));
+    await thumbnail('old');
+    const transaction = db.transaction.bind(db);
+    const lose = async (request: () => Promise<{ status: number }>) => {
+      queue.sent.length = queue.delays.length = 0;
+      db.transaction = (async (run: Parameters<typeof transaction>[0]) => {
+        await transaction(async (tx) => {
+          await run(tx);
+          if (outcome === 'rolled back') throw new Error('Rolled back');
+        });
+        throw new Error('Connection lost');
+      }) as typeof db.transaction;
+      expect((await request()).status).toBe(500);
+      db.transaction = transaction;
+      expect(queue.delays).toEqual(queue.sent.map(() => 60));
+      const tools = { db, files: bucket.files, ai: fakeAi(() => [1]) };
+      for (const job of queue.sent) expect(await queue.deliver(job, tools)).toBe('done');
+    };
+    const remove = () => api.as('staff', 'DELETE', `/reports/${ID}/photos/${id}`);
+    return { ...api, thumbnail, lose, remove };
+  }
 
-  expect(queue.sent.map((job) => job.type)).toEqual(['delete-file', 'delete-file']);
-  const tools = { db, files: bucket.files, ai: fakeAi(() => [1]) };
-  for (const job of queue.sent) expect(await queue.deliver(job, tools)).toBe('done');
-  expect(bucket.stored.size).toBe(2);
+  test('a photo is kept and still checked', async () => {
+    const { upload, remove, lose, bucket, row } = await losing('saved');
+    await remove();
+    await lose(() => upload('alice', 0));
+    expect(bucket.stored.size).toBe(1);
+    expect((await row()).analysisStatus).toBe('done');
+  });
+
+  test('a new thumbnail is kept, and the old one’s file deleted', async () => {
+    const { thumbnail, lose, bucket } = await losing('saved');
+    await lose(() => thumbnail('new'));
+    expect([...bucket.stored.values()]).toEqual([jpeg(), jpeg('new')]);
+  });
+
+  test('a deleted photo’s files are deleted', async () => {
+    const { remove, lose, bucket } = await losing('saved');
+    await lose(remove);
+    expect(bucket.stored.size).toBe(0);
+  });
+
+  test('files still in use are kept if it was rolled back instead', async () => {
+    const { thumbnail, remove, lose, bucket } = await losing('rolled back');
+    await lose(() => thumbnail('new'));
+    await lose(remove);
+    expect([...bucket.stored.values()]).toEqual([jpeg(), jpeg('old')]);
+  });
 });
 
 test('a file R2 can’t delete is deleted later', async () => {

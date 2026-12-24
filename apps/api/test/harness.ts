@@ -128,18 +128,22 @@ function fakeBucket() {
 /** The queue. Jobs wait in `sent` until a test delivers them. */
 function fakeQueue() {
   const sent: Job[] = [];
+  /** How long each of them was told to wait. */
+  const delays: number[] = [];
   const queue = {
     sent,
+    delays,
     failing: false,
     jobs: {
-      async send(job: Job) {
+      async send(job: Job, { delaySeconds } = { delaySeconds: 0 }) {
         if (queue.failing) throw new Error('The queue is down');
         sent.push(job);
+        delays.push(delaySeconds);
       },
     },
     /** Delivers a job as the queue would, and returns whether it was done or has to be retried. */
     async deliver(job: Job, tools: Parameters<typeof runJobs>[1], attempts = 1) {
-      let outcome = 'neither';
+      let outcome: 'neither' | 'done' | 'retry' = 'neither';
       const message = {
         body: job,
         attempts,

@@ -58,7 +58,7 @@ An issue group is a lead report plus the reports staff merged into it.
 | `POST /api/reports/:id/answer-fix`           | its reporters    | "Is it fixed?" `{ fixed }`; `false` reopens it                      |
 | `PUT /api/reports/:id/photos/:position`      | its reporters    | Add a photo, the JPEG as the body, at position 0, 1 or 2            |
 | `DELETE /api/reports/:id/photos/:photoId`    | its owner, staff | Delete a photo                                                      |
-| `PUT /api/reports/:id/thumbnail`             | its reporter     | Set the small copy of their first photo, the JPEG as the body       |
+| `PUT /api/reports/:id/thumbnail`             | its reporter     | Set the small copy of their first photo, once that's uploaded       |
 | `GET /photos/:key`                           | anyone           | A photo or thumbnail                                                |
 | `GET /api/staff/reports`                     | staff            | Every report, with the staff fields                                 |
 | `POST /api/staff/reports/:id/status`         | staff            | `{ status }` for the whole group                                    |
@@ -77,6 +77,9 @@ Errors are JSON: `code` for the app to act on, and a `message` it can show.
 Photos are at most 675,000 bytes and thumbnails 45,000, which is what the app already shrinks them
 to. The files are in a private R2 bucket under random names. `GET /photos/:key` serves them without
 signing in, so anyone who has a photo's URL can open it.
+
+Upload the reporter's first photo before its thumbnail: until the photo is saved, setting the
+thumbnail answers 409 `NO_PHOTO`. Deleting the photo deletes the thumbnail too.
 
 The reporter's first photo starts the photo check (FR-15): a queue job compares it with the photos
 of nearby issue groups, using EmbeddingGemma 2 on Workers AI. `analysisStatus` on the report says
@@ -97,7 +100,8 @@ nothing, and logs that a reset was requested.
 
 Use a separate Turso database for production. Put every value from `.env.example` in
 `.env.production`, which git ignores, with that database's address and token and a new secret. The
-`:prod` scripts read that file; the plain ones always use `.env`. The first time:
+`:prod` scripts read that file; the plain ones always use `.env`. The bucket needs R2 turned on for
+your account: in the Cloudflare dashboard, open R2 and complete the checkout. The first time:
 
 ```sh
 pnpm db:migrate:prod   # create the tables
