@@ -8,7 +8,7 @@ import type { Database } from './db/client.ts';
 import { loggable } from './errors.ts';
 import { ApiError } from './http.ts';
 import type { Jobs } from './jobs.ts';
-import { requireUser } from './permissions.ts';
+import { requireUser, sameUser } from './permissions.ts';
 import type { Files } from './photos.ts';
 import { deviceRoutes } from './routes/devices.ts';
 import { duplicateRoutes } from './routes/duplicates.ts';
@@ -96,6 +96,8 @@ export function createApp<Bindings extends object>(services: (env: Bindings) => 
     c.set('user', session?.user ?? null);
     await next();
   });
+
+  app.use('/api/*', sameUser);
 
   app.get('/api/me', requireUser, (c) => {
     const { id, name, email, lgu, role } = c.get('user')!;
