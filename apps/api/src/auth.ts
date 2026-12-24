@@ -1,6 +1,7 @@
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { betterAuth } from 'better-auth';
 import { APIError } from 'better-auth/api';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { Database } from './db/client.ts';
@@ -65,6 +66,10 @@ export function createAuth({ db, secret, baseURL, webOrigins, sendResetLink }: A
       sendResetPassword: async ({ user, url }) => sendResetLink(user.email, url),
       // Whoever knew the old password shouldn't stay signed in.
       revokeSessionsOnPasswordReset: true,
+      // Nor should their phone keep getting notifications. The others are added again at sign-in.
+      onPasswordReset: async ({ user }) => {
+        await db.delete(schema.pushTokens).where(eq(schema.pushTokens.userId, user.id));
+      },
     },
     user: {
       additionalFields: {
