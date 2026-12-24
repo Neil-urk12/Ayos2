@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { AppEnv } from '../app.ts';
 import { duplicateSuggestions, imageScores, notDuplicateOf, reports } from '../db/schema.ts';
 import { distanceMeters } from '../distance.ts';
-import { duplicateDecisions } from '../domain.ts';
+import { duplicateDecisions, REOPEN_NOTE } from '../domain.ts';
 import { inGroup, requireLead } from '../groups.ts';
 import { ApiError, jsonBody } from '../http.ts';
 import { requireStaff } from '../permissions.ts';
@@ -99,9 +99,12 @@ export const duplicateRoutes = new Hono<AppEnv>()
           set: evidence,
         });
 
+      // Neither a merge nor a rejection leaves it a recurrence of the same group.
+      const wasRecurrence = report.recurrenceOf === groupId;
       if (decision === 'rejected') {
         await tx.insert(notDuplicateOf).values({ reportId: id, groupId }).onConflictDoNothing();
-        return [];
+        if (!wasRecurrence) return [];
+        return tx.update(reports).set({ recurrenceOf: null }).where(eq(reports.id, id)).returning();
       }
       if (decision === 'recurrence') {
         return tx
@@ -115,7 +118,9 @@ export const duplicateRoutes = new Hono<AppEnv>()
       const follow = {
         mergedInto: groupId,
         status: group.status,
-        ...(group.statusNote && { statusNote: group.statusNote }),
+        // The reopening note is for the person who said it's still broken.
+        ...(group.statusNote &&
+          group.statusNote !== REOPEN_NOTE && { statusNote: group.statusNote }),
         ...(group.assignedTo && { assignedTo: group.assignedTo }),
         // A report merged earlier can still be resolved when its lead was reopened by a reporter.
         resolvedAt: null,
@@ -125,6 +130,7 @@ export const duplicateRoutes = new Hono<AppEnv>()
         .update(reports)
         .set({
           ...follow,
+          ...(wasRecurrence && { recurrenceOf: null }),
           mergeScore: combinedScore,
           mergedBy: staffId,
           mergedAt: new Date(),

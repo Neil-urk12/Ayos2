@@ -105,12 +105,15 @@ shown and `decision` is one of:
 
 - `confirmed`: merges the report, along with any merged into it, into the group. A resolved report
   can't be merged, or merged into.
-- `rejected`: they're different problems, so don't suggest it again.
+- `rejected`: they're different problems, so don't suggest it again. That also counts for the group
+  this one is later merged into.
 - `recurrence`: a fixed problem came back.
 
 Each decision is saved in `duplicate_suggestions` for evaluating the suggestions, with the distance,
 days between and photo similarity, which the API works out itself. Unmerging a report puts back the
-status, note, team and verified date it had, and turns the decision into a rejection.
+status, note, team and verified date it had, and turns the decision into a rejection. A report that
+moved along when its group was merged had no decision on the new group, so it gets a rejection
+without evidence there, and the decision that first merged it stays.
 
 ## Password reset
 

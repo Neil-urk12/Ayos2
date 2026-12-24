@@ -11,7 +11,7 @@ import {
   supporters,
   user,
 } from '../src/db/schema.ts';
-import type { UserRole } from '../src/domain.ts';
+import { REOPEN_NOTE, type UserRole } from '../src/domain.ts';
 import { testApi } from './harness.ts';
 
 const [A, B, C, D] = ['AY-AAAA2345', 'AY-BBBB2345', 'AY-CCCC2345', 'AY-DDDD2345'];
@@ -399,17 +399,73 @@ test('a decision is saved with its evidence', async () => {
   expect(await row(D)).toMatchObject({ recurrenceOf: A, mergedInto: null, status: 'received' });
 });
 
+test('deciding again replaces the evidence', async () => {
+  const { decide, score, change, suggestion, post, db } = await setup();
+  await decide('rejected', B, A);
+  await score(B, A, 0.9);
+  await change(B, { latitude: 10.333, createdAt: new Date(NOW.getTime() - 3 * DAY) });
+  const body = { groupId: A, decision: 'recurrence', combinedScore: 0.5 };
+  const admin = await db.query.user.findFirst({ where: eq(user.email, 'admin@example.com') });
+  expect((await post(`${B}/duplicate-decision`, body, 'admin')).status).toBe(200);
+  expect(await suggestion(B, A)).toEqual({
+    reportId: B,
+    groupId: A,
+    decision: 'recurrence',
+    unmerged: false,
+    imageSimilarity: 0.9,
+    distanceMetres: 0,
+    // Never negative, though B is the older one now.
+    timeGapDays: 3,
+    combinedScore: 0.5,
+    reviewedBy: admin!.id,
+    reviewedAt: expect.any(Date),
+  });
+});
+
+test('a later decision about the same group means it isn’t a recurrence of it', async () => {
+  const { decide, merge, unmerge, row } = await setup();
+  await decide('recurrence', B, A);
+  // Nothing to do with A.
+  await decide('rejected', B, C);
+  expect((await row(B)).recurrenceOf).toBe(A);
+  const { body } = await decide('rejected', B, A);
+  expect(body.reports).toMatchObject([{ id: B, recurrenceOf: null }]);
+  expect((await row(B)).recurrenceOf).toBeNull();
+
+  await decide('recurrence', C, A);
+  await merge(C, A);
+  await unmerge(C, A);
+  expect((await row(C)).recurrenceOf).toBeNull();
+  // It can be a duplicate of D and a recurrence of A.
+  await decide('recurrence', B, A);
+  await merge(B, D);
+  await unmerge(B, D);
+  expect((await row(B)).recurrenceOf).toBe(A);
+});
+
+test('a group’s reopening note isn’t copied to reports merged into it', async () => {
+  const { merge, change, row } = await setup();
+  await change(B, { statusNote: 'Thanks' });
+  await merge(C, B);
+  await change(A, { status: 'in_progress', statusNote: REOPEN_NOTE });
+  await merge(B, A);
+  expect(await row(B)).toMatchObject({ status: 'in_progress', statusNote: 'Thanks' });
+  expect(await row(C)).toMatchObject({ status: 'in_progress', statusNote: 'Thanks' });
+});
+
 test('unmerging turns the decision into a rejection, and keeps its evidence', async () => {
-  const { merge, unmerge, score, suggestion } = await setup();
+  const { merge, unmerge, score, suggestion, db } = await setup();
+  const admin = await db.query.user.findFirst({ where: eq(user.email, 'admin@example.com') });
   await score(B, A, 0.9);
   await merge(B, A);
   const confirmed = await suggestion(B, A);
   expect(confirmed).toMatchObject({ decision: 'confirmed', unmerged: false, imageSimilarity: 0.9 });
-  await unmerge(B, A);
+  await unmerge(B, A, 'admin');
   expect(await suggestion(B, A)).toEqual({
     ...confirmed,
     decision: 'rejected',
     unmerged: true,
+    reviewedBy: admin!.id,
     reviewedAt: expect.any(Date),
   });
   await merge(B, A);
@@ -431,6 +487,43 @@ test('staff get each report’s best score with every group, whatever is merged'
   expect(await scores(B)).toEqual({});
   await unmerge(B, A);
   expect(await scores(D)).toEqual({ [A]: 0.4, [B]: 0.9, [C]: 0.2 });
+});
+
+test('a rejection counts for the group it’s in now', async () => {
+  const { decide, merge, unmerge, list } = await setup();
+  const rejected = async (id: string) => (await list())[id].notDuplicateOf;
+  await decide('rejected', D, A);
+  await decide('rejected', D, B);
+  await merge(A, B);
+  expect(await rejected(D)).toEqual([B]);
+  await merge(B, C);
+  expect(await rejected(D)).toEqual([C]);
+  await unmerge(A, C);
+  expect((await rejected(D)).sort()).toEqual([A, C]);
+  // Never the report itself.
+  await merge(A, D);
+  expect(await rejected(D)).toEqual([C]);
+});
+
+test('only reports that can be suggested a match get scores and rejections', async () => {
+  const { decide, change, score, list } = await setup();
+  await score(B, A, 0.9);
+  await decide('rejected', B, A);
+  const given = async () => {
+    const { imageScores, notDuplicateOf } = (await list())[B];
+    return { imageScores, notDuplicateOf };
+  };
+  const all = { imageScores: { [A]: 0.9 }, notDuplicateOf: [A] };
+  const none = { imageScores: {}, notDuplicateOf: [] };
+  expect(await given()).toEqual(all);
+  for (const status of ['resolved', 'removed'] as const) {
+    await change(B, { status });
+    expect(await given()).toEqual(none);
+  }
+  await change(B, { status: 'in_progress' });
+  expect(await given()).toEqual(all);
+  await change(B, { recurrenceOf: C });
+  expect(await given()).toEqual(none);
 });
 
 test('staff see who merged a report', async () => {
