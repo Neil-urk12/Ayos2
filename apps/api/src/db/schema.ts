@@ -127,7 +127,8 @@ export const reports = sqliteTable(
       .$onUpdateFn(() => new Date()),
   },
   (t) => [
-    index('reports_status').on(t.status),
+    // For the list of open reports, which the apps poll: Turso bills by rows read.
+    index('reports_status_merged_into').on(t.status, t.mergedInto),
     index('reports_category_created_at').on(t.category, t.createdAt),
     index('reports_merged_into').on(t.mergedInto),
     check('reports_category', oneOf(t.category, categories)),
