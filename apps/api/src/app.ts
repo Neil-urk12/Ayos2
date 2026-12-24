@@ -4,6 +4,7 @@ import { HTTPException } from 'hono/http-exception';
 
 import type { Auth, SessionUser } from './auth.ts';
 import type { Database } from './db/client.ts';
+import { loggable } from './errors.ts';
 import { requireUser } from './permissions.ts';
 
 /** What requests need from outside. Built by src/index.ts, and by the tests. */
@@ -42,7 +43,13 @@ export function createApp<Bindings extends object>(services: (env: Bindings) => 
   app.on(['GET', 'POST'], '/api/auth/*', (c) => c.get('auth').handler(c.req.raw));
 
   app.use('/api/*', async (c, next) => {
-    const session = await c.get('auth').api.getSession({ headers: c.req.raw.headers });
+    const { headers, response: session } = await c.get('auth').api.getSession({
+      headers: c.req.raw.headers,
+      returnHeaders: true,
+    });
+    // Reading a session also renews it about once a day. The browser has to get the renewed cookie,
+    // or it drops the old one 7 days after sign-in, however active the person is.
+    for (const cookie of headers.getSetCookie()) c.header('set-cookie', cookie, { append: true });
     c.set('user', session?.user ?? null);
     await next();
   });
@@ -56,7 +63,7 @@ export function createApp<Bindings extends object>(services: (env: Bindings) => 
 
   app.onError((error, c) => {
     if (error instanceof HTTPException) return error.getResponse();
-    console.error(error);
+    console.error(loggable(error));
     return c.json({ code: 'INTERNAL', message: 'Something went wrong. Please try again.' }, 500);
   });
 

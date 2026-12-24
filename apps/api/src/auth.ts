@@ -6,10 +6,11 @@ import { z } from 'zod';
 import type { Database } from './db/client.ts';
 import * as schema from './db/schema.ts';
 import { userRoles } from './domain.ts';
+import { loggable } from './errors.ts';
 
 export type AuthOptions = {
   db: Database;
-  /** Signs sessions. */
+  /** Signs sessions. At least 32 characters. */
   secret: string;
   /** This API's own address. */
   baseURL: string;
@@ -26,7 +27,12 @@ const required = (label: string) =>
     .max(100, `Use at most 100 characters for your ${label}.`);
 
 /** What people may say about themselves, at sign-up and when they edit their profile. */
-const profile = z.object({ name: required('name'), lgu: required('city or municipality') });
+const profile = z.object({
+  name: required('name'),
+  lgu: required('city or municipality'),
+  // Better Auth takes any text here, of any length. Nothing uses it, so don't store it.
+  image: z.null('Profile pictures aren’t supported.').optional(),
+});
 
 function checkProfile<T extends Record<string, unknown>>(data: T, fields: z.ZodType): T {
   const result = fields.safeParse(data);
@@ -40,12 +46,24 @@ function checkProfile<T extends Record<string, unknown>>(data: T, fields: z.ZodT
 }
 
 export function createAuth({ db, secret, baseURL, webOrigins, sendResetLink }: AuthOptions) {
+  // Better Auth would quietly use a publicly known secret instead, and anyone could forge tokens.
+  if (secret.length < 32) {
+    throw new Error('BETTER_AUTH_SECRET must be at least 32 characters. See .env.example.');
+  }
   return betterAuth({
+    // With transactions, a sign-up that fails halfway leaves nothing behind. The cost is that it
+    // holds the database's one write lock while the password is hashed, so sign-ups run in turn.
     database: drizzleAdapter(db, { provider: 'sqlite', schema, transaction: true }),
     secret,
     baseURL,
     basePath: '/api/auth',
     trustedOrigins: webOrigins,
+    logger: {
+      log: (level, message, ...args) =>
+        console[level](`[auth] ${loggable(message)}`, ...args.map(loggable)),
+    },
+    // Hand unexpected errors to the app's onError. Otherwise they're also printed unfiltered.
+    onAPIError: { throw: true },
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
