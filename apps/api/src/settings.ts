@@ -84,8 +84,8 @@ function orDefaults<T extends Record<string, number>>(
 }
 
 /**
- * The settings to use, whatever is in the database. Everything that reads them goes through here.
- * Weights that don't add up are replaced together.
+ * The settings to use, whatever JSON is in the database. Everything that reads them goes through
+ * here. Weights that don't add up are replaced together.
  */
 export function usableSettings(saved: unknown): PrioritySettings {
   const defaults = DEFAULT_PRIORITY_SETTINGS;

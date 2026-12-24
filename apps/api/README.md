@@ -127,7 +127,8 @@ without evidence there, and the decision that first merged it stays.
 | `DELETE /api/tips/:id` | admin  | Delete it. With no tips left, the app shows its built-in ones    |
 
 If the settings were saved again after you loaded them, `PUT` answers 409 `CHANGED` and saves
-nothing: load them again first. `updatedAt` is `null` until they're saved or seeded.
+nothing: load them again first. `updatedAt` is `null` until they're saved or seeded. Send the one that
+came with the values being edited: a newer one, say from polling, would hide a colleague's change.
 
 `src/settings.ts` has the defaults and the allowed ranges. The four priority weights must add up to 1
 to two decimals. `distanceWeight` and `timeWeight` must add up to exactly 1, or a match could score
