@@ -10,6 +10,7 @@ import { ApiError } from './http.ts';
 import type { Jobs } from './jobs.ts';
 import { requireUser } from './permissions.ts';
 import type { Files } from './photos.ts';
+import { duplicateRoutes } from './routes/duplicates.ts';
 import { photoFileRoutes, photoRoutes } from './routes/photos.ts';
 import { reportRoutes } from './routes/reports.ts';
 import { staffReportRoutes } from './routes/staff-reports.ts';
@@ -101,6 +102,7 @@ export function createApp<Bindings extends object>(services: (env: Bindings) => 
   app.route('/api/reports', reportRoutes);
   app.route('/api/reports', photoRoutes);
   app.route('/api/staff/reports', staffReportRoutes);
+  app.route('/api/staff/reports', duplicateRoutes);
 
   app.notFound((c) => c.json({ code: 'NOT_FOUND', message: 'Not found.' }, 404));
 

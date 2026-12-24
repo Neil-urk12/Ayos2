@@ -1,13 +1,27 @@
-import { and, desc, eq, lt, ne, or, sql, type SQL } from 'drizzle-orm';
-import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core';
+import {
+  and,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNull,
+  lt,
+  max,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
+import { alias, type SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core';
 import { Hono } from 'hono';
 import { z } from 'zod';
 
 import type { AppEnv } from '../app.ts';
-import type { Database } from '../db/client.ts';
-import { reports } from '../db/schema.ts';
+import type { Database, Transaction } from '../db/client.ts';
+import { imageScores, notDuplicateOf, reports, user } from '../db/schema.ts';
 import { ANALYSIS_TIMEOUT_MS, openStatuses } from '../domain.ts';
-import { ApiError, jsonBody } from '../http.ts';
+import { inGroup, requireLead } from '../groups.ts';
+import { jsonBody } from '../http.ts';
 import { requireStaff } from '../permissions.ts';
 import { listPhotos, photoUrl, withThumbnail } from '../photos.ts';
 
@@ -17,19 +31,11 @@ import { listPhotos, photoUrl, withThumbnail } from '../photos.ts';
  */
 
 type Report = typeof reports.$inferSelect;
-type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
-
-const inGroup = (id: string) => or(eq(reports.id, id), eq(reports.mergedInto, id));
 
 /** A group's lead. Refuses a report that was merged into another. */
 async function findLead(db: Database | Transaction, id: string) {
-  const [lead] = await db.select().from(reports).where(eq(reports.id, id));
-  if (!lead) throw new ApiError(404, 'NOT_FOUND', 'That report no longer exists.');
-  const { mergedInto } = lead;
-  if (mergedInto) {
-    throw new ApiError(409, 'MERGED', `${id} was merged into ${mergedInto}.`, { mergedInto });
-  }
-  return lead;
+  const [report] = await db.select().from(reports).where(eq(reports.id, id));
+  return requireLead(report, id);
 }
 
 /**
@@ -53,6 +59,43 @@ function updateGroup(
   });
 }
 
+/** The reports duplicate review suggests matches for. Only they need what the next two load. */
+const inReview = and(
+  inArray(reports.status, openStatuses),
+  isNull(reports.mergedInto),
+  isNull(reports.recurrenceOf),
+);
+
+/** How alike each report's photo is to the most similar one in every group it was compared with. */
+async function loadImageScores(db: Database) {
+  const other = alias(reports, 'other');
+  const groupId = sql<string>`coalesce(${other.mergedInto}, ${other.id})`;
+  const rows = await db
+    .select({ id: reports.id, groupId, score: max(imageScores.score) })
+    .from(reports)
+    .innerJoin(imageScores, eq(imageScores.reportId, reports.id))
+    .innerJoin(other, eq(other.id, imageScores.otherId))
+    .where(and(inReview, ne(groupId, reports.id)))
+    .groupBy(reports.id, groupId);
+  const scores = new Map<string, Record<string, number>>();
+  for (const { id, groupId, score } of rows) {
+    scores.set(id, { ...scores.get(id), [groupId]: score! });
+  }
+  return scores;
+}
+
+/** The groups staff said each report isn't a duplicate of. */
+async function loadRejected(db: Database) {
+  const rows = await db
+    .select({ id: reports.id, groupId: notDuplicateOf.groupId })
+    .from(reports)
+    .innerJoin(notDuplicateOf, eq(notDuplicateOf.reportId, reports.id))
+    .where(inReview);
+  const rejected = new Map<string, string[]>();
+  for (const { id, groupId } of rows) rejected.set(id, [...(rejected.get(id) ?? []), groupId]);
+  return rejected;
+}
+
 const wasRemoved = sql`${reports.status} = 'removed'`;
 const noteBeforeRemoval = sql`json_extract(${reports.preRemoval}, '$.statusNote')`;
 
@@ -64,8 +107,23 @@ export const staffReportRoutes = new Hono<AppEnv>()
   // shortcut: sends every report ever filed; once that gets slow, send open ones plus the last 90
   // days and load older ones only for the All reports page.
   .get('/', async (c) => {
-    const all = await c.get('db').select().from(reports).orderBy(desc(reports.createdAt));
-    return c.json({ reports: all.map((report) => withThumbnail(c, report)) });
+    const db = c.get('db');
+    const [all, scores, rejected] = await Promise.all([
+      db
+        .select({ ...getTableColumns(reports), mergedByName: user.name })
+        .from(reports)
+        .leftJoin(user, eq(user.id, reports.mergedBy))
+        .orderBy(desc(reports.createdAt)),
+      loadImageScores(db),
+      loadRejected(db),
+    ]);
+    return c.json({
+      reports: all.map((report) => ({
+        ...withThumbnail(c, report),
+        imageScores: scores.get(report.id) ?? {},
+        notDuplicateOf: rejected.get(report.id) ?? [],
+      })),
+    });
   })
 
   /** The photos on a report and on every report merged into it. */

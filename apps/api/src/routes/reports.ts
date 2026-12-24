@@ -1,9 +1,10 @@
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import { Hono } from 'hono';
 import { z } from 'zod';
 
 import type { AppEnv } from '../app.ts';
-import type { Database } from '../db/client.ts';
+import type { Database, Transaction } from '../db/client.ts';
 import { confirmations, reports, supporters } from '../db/schema.ts';
 import {
   categories,
@@ -23,7 +24,7 @@ import { requiredLine } from '../validation.ts';
  * holds the database's only write lock, so two requests can't both pass the same check.
  */
 
-type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
+const lead = alias(reports, 'lead');
 
 /**
  * Reports as anyone may see them. Who filed one is left out, because reports are public and hold
@@ -45,7 +46,11 @@ const selectReports = (db: Database | Transaction, userId: string | undefined) =
       status: reports.status,
       statusNote: reports.statusNote,
       assignedTo: reports.assignedTo,
-      verifiedAt: reports.verifiedAt,
+      // A merged report shows when its group was verified. That isn't copied to the report's own
+      // date, which staff see and the time-to-verify figure uses.
+      verifiedAt: sql`coalesce(${lead.verifiedAt}, ${reports.verifiedAt})`.mapWith(
+        reports.verifiedAt,
+      ),
       resolvedAt: reports.resolvedAt,
       awaitingConfirmation: reports.awaitingConfirmation,
       reportCount: reports.reportCount,
@@ -56,6 +61,7 @@ const selectReports = (db: Database | Transaction, userId: string | undefined) =
       mine: sql`${supporters.userId} is not null`.mapWith(Boolean),
     })
     .from(reports)
+    .leftJoin(lead, eq(lead.id, reports.mergedInto))
     .leftJoin(
       supporters,
       and(eq(supporters.reportId, reports.id), eq(supporters.userId, userId ?? '')),
