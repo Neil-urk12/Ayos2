@@ -4,8 +4,6 @@
 	import { reportList, type ReportStatus } from '#lib/state/report-list.svelte.ts';
 	import { reports } from '#lib/state/reports.svelte.ts';
 
-	let removing = $state<string | null>(null);
-
 	function badgeClass(status: ReportStatus): string {
 		if (status === 'In progress') return 'pill progress';
 		if (status === 'Verified') return 'pill verified';
@@ -206,31 +204,29 @@
 
 			<div class="inspector-actions">
 				{#if detail.status === 'Removed'}
+					{@const groupId = detail.groupCode ?? detail.id}
 					<button
 						type="button"
 						class="btn-export"
-						onclick={() => queue.restoreIssue(detail.groupCode ?? detail.id)}
+						disabled={Boolean(queue.saving[groupId])}
+						onclick={() => queue.restoreIssue(groupId)}
 					>
-						Restore report
+						{queue.saving[groupId]?.action === 'restore' ? 'Restoring…' : 'Restore report'}
 					</button>
 				{:else if detail.status === 'Duplicate'}
 					<p class="action-hint">
 						Merged into {detail.groupCode}. To remove only this report, unmerge it on that issue
 						first; removing {detail.groupCode} removes the whole group.
 					</p>
-				{:else if removing === detail.id}
+				{:else if queue.removingIssueId === detail.id}
 					<RemoveIssueForm
 						issueId={detail.id}
 						reportCount={1 + reports.childrenOf(detail.id).length}
-						onCancel={() => (removing = null)}
 					/>
 				{:else}
-					<button type="button" class="btn-remove" onclick={() => (removing = detail.id)}>
+					<button type="button" class="btn-remove" onclick={() => (queue.removingIssueId = detail.id)}>
 						Remove report
 					</button>
-				{/if}
-				{#if queue.feedback}
-					<p class="action-hint" role="status">{queue.feedback}</p>
 				{/if}
 			</div>
 		</aside>
@@ -293,6 +289,11 @@
 	.btn-export {
 		font-weight: 500;
 		cursor: pointer;
+	}
+
+	.btn-export:disabled {
+		opacity: 0.6;
+		cursor: not-allowed;
 	}
 
 	.btn-export:hover {

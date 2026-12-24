@@ -5,6 +5,7 @@
 	import { page } from '$app/state';
 	import Sidebar from '#lib/components/Sidebar.svelte';
 	import { staff } from '#lib/state/auth.svelte.ts';
+	import { queue } from '#lib/state/queue.svelte.ts';
 	import { reports } from '#lib/state/reports.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import '../app.css';
@@ -54,6 +55,13 @@
 			{#if settings.error}
 				<div class="load-error" role="alert">{settings.error}</div>
 			{/if}
+			<!-- Here rather than on the page that made the change: they may have left it before the answer. -->
+			{#if queue.feedback}
+				<div class="feedback">
+					<div role="status">{queue.feedback}</div>
+					<button type="button" onclick={() => (queue.feedback = null)} aria-label="Dismiss">✕</button>
+				</div>
+			{/if}
 			{#if loaded}
 				{@render children()}
 			{:else if !reports.error}
@@ -92,6 +100,37 @@
 		background: #fef2f2;
 		color: #b91c1c;
 		font-size: 0.82rem;
+	}
+
+	/* Stays in view, as the button that was pressed can be far down the page. */
+	.feedback {
+		position: sticky;
+		/* Counted from inside the padding. */
+		top: -20px;
+		/* Above the map, whose layers go up to 1000. */
+		z-index: 1100;
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 12px;
+		margin-bottom: 14px;
+		padding: 9px 14px;
+		border-radius: 7px;
+		border: 1px solid #bfdbfe;
+		background: #eff6ff;
+		color: #1e40af;
+		font-size: 0.8rem;
+		/* One line for each change. */
+		white-space: pre-line;
+		overflow-wrap: anywhere;
+	}
+
+	.feedback button {
+		padding: 0;
+		border: none;
+		background: transparent;
+		color: inherit;
+		cursor: pointer;
 	}
 
 	.loading {

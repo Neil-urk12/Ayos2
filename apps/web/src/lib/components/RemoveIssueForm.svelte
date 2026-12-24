@@ -1,24 +1,20 @@
 <script lang="ts">
 	import { queue } from '#lib/state/queue.svelte.ts';
 
-	let {
-		issueId,
-		reportCount = 1,
-		onCancel
-	}: { issueId: string; reportCount?: number; onCancel: () => void } = $props();
+	let { issueId, reportCount = 1 }: { issueId: string; reportCount?: number } = $props();
 
-	let reason = $state('');
-	let busy = $state(false);
+	// Kept in the queue's state, so it's still there after signing in again.
+	const reason = $derived(queue.reasons[issueId] ?? '');
+	const saving = $derived(queue.saving[issueId]);
 
-	async function submit(event: SubmitEvent) {
+	function cancel() {
+		delete queue.reasons[issueId];
+		queue.removingIssueId = null;
+	}
+
+	function submit(event: SubmitEvent) {
 		event.preventDefault();
-		busy = true;
-		const done = await queue.removeIssue(issueId, reason);
-		busy = false;
-		if (done) {
-			reason = '';
-			onCancel();
-		}
+		queue.removeIssue(issueId, reason);
 	}
 </script>
 
@@ -32,16 +28,20 @@
 	<label class="remove-label" for="remove-reason-{issueId}">Reason (sent to reporters)</label>
 	<textarea
 		id="remove-reason-{issueId}"
-		bind:value={reason}
+		value={reason}
+		oninput={(e) => (queue.reasons[issueId] = e.currentTarget.value)}
+		readonly={saving?.action === 'remove'}
 		rows="2"
 		maxlength="500"
 		placeholder="e.g. Photo doesn't show a road problem"
 		required
 	></textarea>
 	<div class="remove-actions">
-		<button type="button" class="btn-cancel" onclick={onCancel} disabled={busy}>Cancel</button>
-		<button type="submit" class="btn-remove" disabled={busy || !reason.trim()}>
-			{busy ? 'Removing…' : 'Remove report'}
+		<button type="button" class="btn-cancel" onclick={cancel} disabled={Boolean(saving)}>
+			Cancel
+		</button>
+		<button type="submit" class="btn-remove" disabled={Boolean(saving) || !reason.trim()}>
+			{saving?.action === 'remove' ? 'Removing…' : 'Remove report'}
 		</button>
 	</div>
 </form>

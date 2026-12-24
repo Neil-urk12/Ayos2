@@ -39,7 +39,7 @@ class SettingsState {
 
 	/** Starts polling; returns a function that stops. Call once signed in as staff. */
 	start() {
-		return poll(
+		const { stop } = poll(
 			(signal) => staff.request<SavedSettings>('/api/settings', { signal }),
 			(saved) => {
 				this.error = null;
@@ -55,6 +55,7 @@ class SettingsState {
 						'Couldn’t load the priority settings. Scores use the default weights for now.';
 			}
 		);
+		return stop;
 	}
 }
 

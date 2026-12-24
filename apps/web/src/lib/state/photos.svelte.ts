@@ -28,7 +28,7 @@ class PhotosState {
 		return untrack(() => {
 			const stops = leadIds.map((id) => {
 				this.#groups.set(id, { photos: null, failed: false });
-				return poll(
+				const { stop } = poll(
 					(signal) =>
 						staff.request<{ photos: ReportPhoto[] }>(
 							`/api/staff/reports/${encodeURIComponent(id)}/photos`,
@@ -40,6 +40,7 @@ class PhotosState {
 						this.#groups.set(id, { photos: this.of(id)?.photos ?? null, failed: true });
 					}
 				);
+				return stop;
 			});
 			return () => {
 				for (const stop of stops) stop();

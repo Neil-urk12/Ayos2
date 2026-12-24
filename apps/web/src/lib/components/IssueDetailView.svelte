@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import type { IssueGroup, IssueStatus } from '#lib/state/queue.svelte.ts';
 	import { queue } from '#lib/state/queue.svelte.ts';
 	import RemoveIssueForm from '#lib/components/RemoveIssueForm.svelte';
@@ -13,7 +14,25 @@
 	const issueId = $derived(issue.id);
 	$effect(() => photos.watch([issueId]));
 	const loadedPhotos = $derived(photos.of(issueId));
-	const groupPhotos = $derived(loadedPhotos?.photos ?? null);
+	// Photos load on their own, and can still have those of a report that was just unmerged.
+	const reportIds = $derived(issue.reportItems.map((r) => r.id));
+	const groupPhotos = $derived(
+		loadedPhotos?.photos?.filter((photo) => reportIds.includes(photo.reportId)) ?? null
+	);
+
+	/** The change to this issue that's being saved. Until it is, the others have to wait. */
+	const saving = $derived(queue.saving[issueId]);
+
+	/** Saves what was picked in a select, then makes it show what's true, as saving can fail. */
+	async function pick(select: HTMLSelectElement, save: () => Promise<void>, current: () => string) {
+		await save();
+		await tick();
+		// They left the issue.
+		if (!select.isConnected) return;
+		select.value = current();
+		// Being disabled took the focus away.
+		if (document.activeElement === document.body) select.focus({ preventScroll: true });
+	}
 </script>
 
 <div class="detail-topbar">
@@ -22,14 +41,19 @@
 	</button>
 
 	<div class="top-actions">
+		{#if saving}
+			<span class="saving" role="status">Saving…</span>
+		{/if}
 		<select
 			value={issue.status}
-			onchange={async (e) => {
-				const select = e.currentTarget;
-				await queue.setStatus(issue.id, select.value as IssueStatus);
-				// It may not have changed: saving can fail, and Removed needs a reason first (below).
-				select.value = issue.status;
-			}}
+			onchange={({ currentTarget: select }) =>
+				// Removed isn't saved yet: it needs a reason first (below).
+				pick(
+					select,
+					() => queue.setStatus(issue.id, select.value as IssueStatus),
+					() => issue.status
+				)}
+			disabled={Boolean(saving)}
 			aria-label="Issue status"
 			class="status-select"
 		>
@@ -40,13 +64,19 @@
 			<option value="Removed">Removed</option>
 		</select>
 		{#if issue.status === 'Removed'}
-			<button type="button" class="btn-outline" onclick={() => queue.restoreIssue(issue.id)}>
-				Restore
+			<button
+				type="button"
+				class="btn-outline"
+				disabled={Boolean(saving)}
+				onclick={() => queue.restoreIssue(issue.id)}
+			>
+				{saving?.action === 'restore' ? 'Restoring…' : 'Restore'}
 			</button>
 		{:else}
 			<button
 				type="button"
 				class="btn-outline btn-danger"
+				disabled={Boolean(saving)}
 				onclick={() => (queue.removingIssueId = issue.id)}
 			>
 				Remove report
@@ -65,11 +95,21 @@
 			site, then resolve it or keep it open.
 		</div>
 		<div class="banner-actions">
-			<button type="button" class="btn-outline" onclick={() => queue.setStatus(issue.id, 'Resolved')}>
+			<button
+				type="button"
+				class="btn-outline"
+				disabled={Boolean(saving)}
+				onclick={() => queue.setStatus(issue.id, 'Resolved')}
+			>
 				Mark resolved
 			</button>
-			<button type="button" class="btn-outline" onclick={() => queue.dismissLooksFixed(issue.id)}>
-				Still broken, keep open
+			<button
+				type="button"
+				class="btn-outline"
+				disabled={Boolean(saving)}
+				onclick={() => queue.dismissLooksFixed(issue.id)}
+			>
+				{saving?.action === 'keep-open' ? 'Saving…' : 'Still broken, keep open'}
 			</button>
 		</div>
 	</div>
@@ -88,19 +128,20 @@
 				{/each}
 			</ul>
 		</div>
-		<button type="button" class="btn-outline" onclick={() => queue.markPhotosChecked(issue.id)}>
-			Mark as checked
+		<button
+			type="button"
+			class="btn-outline"
+			disabled={Boolean(saving)}
+			onclick={() => queue.markPhotosChecked(issue.id)}
+		>
+			{saving?.action === 'photos-checked' ? 'Saving…' : 'Mark as checked'}
 		</button>
 	</div>
 {/if}
 
-{#if queue.removingIssueId === issue.id}
+{#if queue.removingIssueId === issue.id && issue.status !== 'Removed'}
 	<div class="remove-wrap">
-		<RemoveIssueForm
-			issueId={issue.id}
-			reportCount={issue.reportItems.length}
-			onCancel={() => (queue.removingIssueId = null)}
-		/>
+		<RemoveIssueForm issueId={issue.id} reportCount={issue.reportItems.length} />
 	</div>
 {/if}
 
@@ -111,10 +152,6 @@
 		{issue.street}, {issue.barangay} · {issue.reports} reports · {issue.firstReportedLabel}
 	</p>
 </div>
-
-{#if queue.feedback}
-	<div class="notice" role="status">{queue.feedback}</div>
-{/if}
 
 <div class="detail-grid">
 	<!-- Left column -->
@@ -190,9 +227,10 @@
 										<button
 											type="button"
 											class="unmerge-link"
+											disabled={Boolean(saving)}
 											onclick={() => queue.unmergeReport(issue.id, rep.code)}
 										>
-											Unmerge
+											{saving?.reportId === rep.id ? 'Unmerging…' : 'Unmerge'}
 										</button>
 									{/if}
 								</td>
@@ -260,12 +298,13 @@
 				<select
 					id="staff-severity"
 					value={issue.severitySelect}
-					onchange={async (e) => {
-						const select = e.currentTarget;
-						await queue.setSeverity(issue.id, select.value);
-						// As for the status, show what's saved.
-						select.value = issue.severitySelect;
-					}}
+					onchange={({ currentTarget: select }) =>
+						pick(
+							select,
+							() => queue.setSeverity(issue.id, select.value),
+							() => issue.severitySelect
+						)}
+					disabled={Boolean(saving)}
 					class="full-select"
 				>
 					<option value="4 · Major: affects traffic">4 · Major: affects traffic</option>
@@ -284,9 +323,32 @@
 				oninput={(e) => queue.setDraft(issue.id, e.currentTarget.value)}
 				rows="3"
 				class="update-textarea"
+				aria-label="Update to residents"
+				aria-describedby={issue.unsentUpdate ? 'unsent-update' : undefined}
 			></textarea>
-			<button type="button" class="btn-primary-full" onclick={() => queue.sendUpdate(issue.id)}>
-				Send to all {issue.reports} reporters
+			{#if issue.unsentUpdate}
+				<div id="unsent-update" class="unsent" class:outdated={issue.unsentUpdate.outdated}>
+					<strong>Not sent yet.</strong>
+					{#if issue.unsentUpdate.outdated}
+						The update has changed since you started writing.
+					{/if}
+					{#if issue.unsentUpdate.current}
+						Residents now see: “{issue.unsentUpdate.current}”
+					{:else}
+						Residents don’t see an update now.
+					{/if}
+					<button type="button" class="link" onclick={() => queue.discardDraft(issue.id)}>
+						Discard what I wrote
+					</button>
+				</div>
+			{/if}
+			<button
+				type="button"
+				class="btn-primary-full"
+				disabled={Boolean(saving)}
+				onclick={() => queue.sendUpdate(issue.id)}
+			>
+				{saving?.action === 'note' ? 'Sending…' : `Send to all ${issue.reports} reporters`}
 			</button>
 		</section>
 	</aside>
@@ -331,6 +393,17 @@
 		font-size: 0.78rem;
 		font-weight: 500;
 		cursor: pointer;
+	}
+
+	.saving {
+		font-size: 0.78rem;
+		color: #64748b;
+	}
+
+	button:disabled,
+	select:disabled {
+		opacity: 0.6;
+		cursor: not-allowed;
 	}
 
 	.btn-outline:hover {
@@ -445,16 +518,6 @@
 		margin: 5px 0 0;
 		font-size: 0.82rem;
 		color: #64748b;
-	}
-
-	.notice {
-		background: #eff6ff;
-		border: 1px solid #bfdbfe;
-		color: #1e40af;
-		padding: 9px 14px;
-		border-radius: 7px;
-		font-size: 0.8rem;
-		margin-bottom: 14px;
 	}
 
 	.detail-grid {
@@ -678,6 +741,31 @@
 		color: #0f172a;
 		resize: vertical;
 		margin-bottom: 10px;
+	}
+
+	.unsent {
+		margin-bottom: 10px;
+		font-size: 0.72rem;
+		line-height: 1.4;
+		color: #64748b;
+		overflow-wrap: anywhere;
+	}
+
+	.unsent.outdated {
+		color: #92400e;
+	}
+
+	.link {
+		background: transparent;
+		border: none;
+		padding: 0;
+		font-size: inherit;
+		color: #2563eb;
+		cursor: pointer;
+	}
+
+	.link:hover {
+		text-decoration: underline;
 	}
 
 	.btn-primary-full {
