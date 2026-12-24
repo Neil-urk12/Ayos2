@@ -46,8 +46,8 @@ pnpm seed        # Firebase only: seed tips and settings/priority (scripts/seed.
 - `src/lib/api.ts` sends requests. Its errors have the API's `code` and a `message` to show.
 - `staff.request` in `src/lib/state/auth.svelte.ts` is the one to use while signed in. When the
   session has ended or the person isn't staff any more, it sends them back to the sign-in page.
-- `src/lib/poll.ts` loads something every 30 seconds while the tab is visible. Reports, settings and
-  the photos on screen use it.
+- `src/lib/poll.ts` loads something every 30 seconds while the tab is visible. Reports, settings, the
+  photos on screen and who is signed in use it.
 
 ## Deploying
 
