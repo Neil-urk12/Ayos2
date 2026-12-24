@@ -5,7 +5,7 @@ import { embeddings, imageScores, photos, reports } from './db/schema.ts';
 import { distanceMeters } from './distance.ts';
 import { embedPhoto, EMBEDDING_MODEL, fromBlob, similarity, toBlob, type Ai } from './embedding.ts';
 import type { Files } from './photos.ts';
-import { duplicateLimits } from './settings.ts';
+import { loadSettings } from './settings.ts';
 
 /*
  * The photo check (FR-15): compares a new report's first photo with those of the reports in nearby
@@ -114,8 +114,7 @@ async function compare(
   >,
   vector: Float32Array,
 ) {
-  const saved = await db.query.settings.findFirst({ where: (t) => eq(t.key, 'priority') });
-  const { radiusMeters, windowDays } = duplicateLimits(saved?.value);
+  const { radiusMeters, windowDays } = (await loadSettings(db)).duplicates;
   // The dashboard applies the exact window. It rounds the gap down to days, hence the extra one.
   const oldest = new Date(report.createdAt.getTime() - (windowDays + 1) * DAY_MS);
   // Merged reports too: they can be close enough when their lead isn't, and be unmerged later.

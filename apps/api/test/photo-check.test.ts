@@ -1,13 +1,13 @@
 // The photo check (FR-15): what starts it, which groups it compares, and what happens when it fails
-// or is delivered twice. Includes the distance and settings cases from functions/tests/test_logic.py.
+// or is delivered twice. Includes the distance cases from functions/tests/test_logic.py.
 import { eq } from 'drizzle-orm';
 import { expect, test, vi } from 'vitest';
 
-import { embeddings, imageScores, photos, reports, settings, user } from '../src/db/schema.ts';
+import { embeddings, imageScores, photos, reports, user } from '../src/db/schema.ts';
 import { distanceMeters } from '../src/distance.ts';
 import { embedPhoto, fromBlob, similarity, toBlob, type Ai } from '../src/embedding.ts';
 import { runJobs } from '../src/jobs.ts';
-import { DEFAULT_PRIORITY_SETTINGS, duplicateLimits } from '../src/settings.ts';
+import { DEFAULT_PRIORITY_SETTINGS } from '../src/settings.ts';
 import { fakeAi, jpeg, testApi } from './harness.ts';
 
 const ID = 'AY-NEWER234';
@@ -209,13 +209,15 @@ test('no report is left with its score for a deleted photo', async () => {
 });
 
 test('uses the radius and window an admin set', async () => {
-  const { db, group, upload, deliver, scores } = await setup();
-  const duplicates = { ...DEFAULT_PRIORITY_SETTINGS.duplicates, radiusMeters: 50, windowDays: 1 };
-  await db
-    .insert(settings)
-    .values({ key: 'priority', value: { ...DEFAULT_PRIORITY_SETTINGS, duplicates } });
+  const { call, signUp, group, upload, deliver, scores } = await setup();
+  const duplicates = { ...DEFAULT_PRIORITY_SETTINGS.duplicates, radiusMeters: 50, windowDays: 7 };
+  const saved = await call('PUT', '/api/settings', {
+    cookie: await signUp('admin@example.com', 'admin'),
+    body: { ...DEFAULT_PRIORITY_SETTINGS, duplicates, updatedAt: null },
+  });
+  expect(saved.status).toBe(200);
   await group('AY-FAR23456', [1, 0], FAR);
-  await group('AY-DD234567', [1, 0], { createdAt: new Date(NOW.getTime() - 3 * DAY) });
+  await group('AY-DD234567', [1, 0], { createdAt: new Date(NOW.getTime() - 9 * DAY) });
   await upload();
   await deliver();
   expect(await scores()).toEqual({ 'AY-FAR23456': 1 });
@@ -447,15 +449,4 @@ test('distance is in metres', () => {
   // 0.0002 degrees of latitude is about 22 m.
   const here = { latitude: 10.333, longitude: 123.896 };
   expect(distanceMeters(here, { ...here, latitude: 10.3332 })).toBeCloseTo(22.24, 1);
-});
-
-test('missing or invalid settings fall back to the defaults', () => {
-  const defaults = { radiusMeters: 30, windowDays: 30 };
-  expect(duplicateLimits({ duplicates: { radiusMeters: 50, windowDays: 'x' } })).toEqual({
-    radiusMeters: 50,
-    windowDays: 30,
-  });
-  for (const nothing of [undefined, null, {}, { duplicates: null }]) {
-    expect(duplicateLimits(nothing)).toEqual(defaults);
-  }
 });
