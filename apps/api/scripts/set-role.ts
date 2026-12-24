@@ -26,10 +26,14 @@ const db = createDatabase(databaseEnv());
 const [account] = await db.select().from(user).where(eq(user.email, email.toLowerCase()));
 if (!account) fail(`No account uses ${email}. They need to sign up first.`);
 
+// People choose these themselves. Without this, a name with terminal codes in it could rewrite the
+// lines below, and hide that the email isn't verified.
+const plain = (text: string) => text.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '?');
+
 // Anyone can sign up with an address that isn't theirs, so whoever runs this has to check.
-console.log(`Name:       ${account.name}
-Email:      ${account.email} (${account.emailVerified ? 'verified' : 'NOT verified'})
-City:       ${account.lgu}
+console.log(`Name:       ${plain(account.name)}
+Email:      ${plain(account.email)} (${account.emailVerified ? 'verified' : 'NOT verified'})
+City:       ${plain(account.lgu)}
 Signed up:  ${account.createdAt.toLocaleString()}
 Role:       ${account.role} -> ${role}`);
 
