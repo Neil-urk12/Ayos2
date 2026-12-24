@@ -66,10 +66,12 @@ const inReview = and(
   isNull(reports.recurrenceOf),
 );
 
+const other = alias(reports, 'other');
+/** The group `other` is in now. */
+const groupId = sql<string>`coalesce(${other.mergedInto}, ${other.id})`;
+
 /** How alike each report's photo is to the most similar one in every group it was compared with. */
 async function loadImageScores(db: Database) {
-  const other = alias(reports, 'other');
-  const groupId = sql<string>`coalesce(${other.mergedInto}, ${other.id})`;
   const rows = await db
     .select({ id: reports.id, groupId, score: max(imageScores.score) })
     .from(reports)
@@ -84,13 +86,17 @@ async function loadImageScores(db: Database) {
   return scores;
 }
 
-/** The groups staff said each report isn't a duplicate of. */
+/**
+ * The groups staff said each report isn't a duplicate of. If such a group was merged into another,
+ * that's the one: staff said they're the same problem.
+ */
 async function loadRejected(db: Database) {
   const rows = await db
-    .select({ id: reports.id, groupId: notDuplicateOf.groupId })
+    .selectDistinct({ id: reports.id, groupId })
     .from(reports)
     .innerJoin(notDuplicateOf, eq(notDuplicateOf.reportId, reports.id))
-    .where(inReview);
+    .innerJoin(other, eq(other.id, notDuplicateOf.groupId))
+    .where(and(inReview, ne(groupId, reports.id)));
   const rejected = new Map<string, string[]>();
   for (const { id, groupId } of rows) rejected.set(id, [...(rejected.get(id) ?? []), groupId]);
   return rejected;
