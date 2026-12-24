@@ -209,6 +209,24 @@ test.each<[string, Partial<Change['before']>, Partial<Change['after']>, [string,
   ['the same note again', { statusNote: 'Same' }, { statusNote: 'Same' }, null],
   ['a note taken away', { statusNote: 'Old' }, {}, null],
   ['a merge undone, with nothing else', { mergedInto: 'AY-G' }, {}, null],
+  [
+    'restored, without its old note',
+    { status: 'removed', statusNote: 'Private road' },
+    { status: 'in_progress', statusNote: 'Crew on Monday' },
+    ['Pothole: In progress', 'Status changed to In progress.'],
+  ],
+  [
+    'a merge undone, without its old note',
+    { status: 'in_progress', statusNote: 'Crew on Monday', mergedInto: 'AY-G' },
+    { statusNote: 'Thanks' },
+    ['Pothole: Verified', 'Status changed to Verified.'],
+  ],
+  [
+    'a merge undone, with only its old note back',
+    { statusNote: 'Crew on Monday', mergedInto: 'AY-G' },
+    { statusNote: 'Thanks' },
+    null,
+  ],
   ['nothing', {}, {}, null],
 ])('describes %s', (_, before, after, expected) => {
   const notice = describeChange({
@@ -293,7 +311,16 @@ test('updates, removals and restoring reach the people who reported it', async (
 
   await act(`${LEAD}/restore`);
   expect(await told()).toMatchObject({
-    ana: [LEAD, 'Road damage on Rizal St: Received', 'Crew on Monday'],
+    ana: [LEAD, 'Road damage on Rizal St: Received', 'Status changed to Received.'],
+    ben: [CHILD, 'Pothole on Rizal St: Received', 'Status changed to Received.'],
+  });
+
+  // Picking a status restores it too.
+  await act(`${LEAD}/remove`, { reason: 'Private road' });
+  await told();
+  await act(`${LEAD}/status`, { status: 'verified' });
+  expect(await told()).toMatchObject({
+    ana: [LEAD, 'Road damage on Rizal St: Verified', 'Status changed to Verified.'],
   });
 });
 
@@ -337,15 +364,15 @@ test('a merge tells the people whose report moved, not the group’s', async () 
   });
 });
 
-test('an unmerge only tells people if their report’s status or note goes back', async () => {
+test('an unmerge only tells people if their report’s status goes back', async () => {
   const { act, told, change } = await setup();
   const preMerge = {
     status: 'received',
-    statusNote: null,
+    statusNote: 'Thanks',
     verifiedAt: null,
     assignedTo: null,
   } as const;
-  await change(CHILD, { preMerge });
+  await change(CHILD, { preMerge, statusNote: 'Crew on Monday' });
   await act(`${LEAD}/unmerge`, { reportId: CHILD });
   expect(await told()).toEqual({});
 

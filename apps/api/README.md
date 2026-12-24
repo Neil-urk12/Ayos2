@@ -129,7 +129,8 @@ all until the next sign-in.
 
 Everyone who filed or joined a report is told when its status changes, when staff post an update, and
 when it's merged into another, except for whoever made the change. A change to a group is announced
-once per person, about their own report. The texts are in `describeChange` in `src/notifications.ts`.
+once per person, about their own report. Undoing a removal or a merge doesn't repeat the report's old
+note. The texts are in `describeChange` in `src/notifications.ts`.
 
 Once a change is saved, the API queues a job that sends the notifications through
 [Expo's push service](https://docs.expo.dev/push-notifications/sending-notifications/), 100 phones at a

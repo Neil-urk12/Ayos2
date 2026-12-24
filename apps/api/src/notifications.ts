@@ -64,8 +64,11 @@ export function describeChange({ before, after }: Change): Notice | null {
       mergedInto,
     };
   }
-  // Written by a resident, so it isn't an update from the LGU.
-  const update = note === REOPEN_NOTE ? null : note;
+  // Undoing a removal or a merge puts back an old note, which people were told about before.
+  const isBack =
+    (before.status === 'removed' && status !== 'removed') || (before.mergedInto && !mergedInto);
+  // The reopening note was written by a resident, so it isn't an update from the LGU.
+  const update = isBack || note === REOPEN_NOTE ? null : note;
   if (status !== before.status) {
     const label = statusLabels[status];
     const body =

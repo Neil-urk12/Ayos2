@@ -226,7 +226,7 @@ export const duplicateRoutes = new Hono<AppEnv>()
         });
       return { before: report, group, split };
     });
-    // Its own status and note are back, which can differ from the group's.
+    // Its own status is back, which can differ from the group's.
     await announce(c, [{ before, after: split }]);
     return c.json({ reports: [...group, split].map((report) => withThumbnail(c, report)) });
   });
