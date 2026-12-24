@@ -1,5 +1,10 @@
-import { expect, test } from 'vitest';
+import { inspect } from 'node:util';
 
+import { sql } from 'drizzle-orm';
+import { expect, test, vi } from 'vitest';
+
+import { createAuth } from '../src/auth.ts';
+import { session } from '../src/db/schema.ts';
 import { requireAdmin, requireStaff, requireUser } from '../src/permissions.ts';
 import { cookieOf, DASHBOARD, PASSWORD, testApi } from './harness.ts';
 
@@ -41,6 +46,7 @@ test.each([
   ['a missing city', { lgu: undefined }],
   ['a short password', { password: '1234567' }],
   ['a bad email', { email: 'ana' }],
+  ['a picture', { image: 'https://tracker.example/x.png' }],
 ])('sign-up is refused with %s', async (_, wrong) => {
   const { call, db } = await testApi();
   const response = await call('POST', '/api/auth/sign-up/email', { body: { ...ana, ...wrong } });
@@ -57,6 +63,8 @@ test('residents can change their name and city, within the same limits', async (
   expect((await edit({ name: 'Ana Reyes', lgu: 'Mandaue City' })).status).toBe(200);
   expect((await edit({ name: ' ' })).status).toBe(400);
   expect((await edit({ lgu: 'x'.repeat(101) })).status).toBe(400);
+  expect((await edit({ image: 'https://tracker.example/x.png' })).status).toBe(400);
+  expect((await edit({ image: { a: 1 } })).status).toBe(400);
 
   const me = await (await call('GET', '/api/me', { cookie })).json();
   expect(me).toMatchObject({ name: 'Ana Reyes', lgu: 'Mandaue City' });
@@ -84,6 +92,69 @@ test('signing in needs the right password, and signing out ends the session', as
 
   await call('POST', '/api/auth/sign-out', { cookie, body: {} });
   expect((await call('GET', '/api/me', { cookie })).status).toBe(401);
+});
+
+test('an active session is renewed in the browser as well as in the database', async () => {
+  const { call, db, signUp } = await testApi();
+  const cookie = await signUp(ana.email);
+  expect((await call('GET', '/api/me', { cookie })).headers.getSetCookie()).toEqual([]);
+
+  // Two days after signing in, 5 of the 7 days are left.
+  const day = 24 * 60 * 60 * 1000;
+  await db.update(session).set({ expiresAt: new Date(Date.now() + 5 * day) });
+  const later = await call('GET', '/api/me', { cookie });
+  expect(later.status).toBe(200);
+  expect(later.headers.getSetCookie()).toEqual([
+    expect.stringMatching(/^better-auth\.session_token=.+Max-Age=604800/),
+  ]);
+  const [renewed] = await db.select().from(session);
+  expect(renewed.expiresAt.getTime()).toBeGreaterThan(Date.now() + 6 * day);
+});
+
+test('a short or missing secret is refused', async () => {
+  const { db } = await testApi();
+  for (const secret of ['', 'too short']) {
+    expect(() =>
+      createAuth({ db, secret, baseURL: '', webOrigins: [], sendResetLink: () => {} }),
+    ).toThrow('BETTER_AUTH_SECRET');
+  }
+});
+
+test('a failed query doesn’t log reset tokens, session tokens or password hashes', async () => {
+  const { call, db, signUp, resetLinks } = await testApi();
+  const cookie = await signUp(ana.email);
+  await call('POST', '/api/auth/request-password-reset', { body: { email: ana.email } });
+  const token = new URL(resetLinks[0].url).pathname.split('/').at(-1)!;
+  const [{ token: sessionToken }] = await db.select().from(session);
+
+  const logged: unknown[] = [];
+  for (const level of ['error', 'warn', 'info', 'log'] as const) {
+    vi.spyOn(console, level).mockImplementation((...args) => void logged.push(...args));
+  }
+  try {
+    for (const table of ['verification', 'session', 'account']) {
+      await db.run(sql.raw(`alter table ${table} rename to ${table}_gone`));
+    }
+    const failures = [
+      await call('POST', '/api/auth/reset-password', {
+        body: { newPassword: 'a new password', token },
+      }),
+      await call('GET', '/api/me', { cookie }),
+      await call('POST', '/api/auth/sign-up/email', { body: { ...ana, email: 'b@example.com' } }),
+    ];
+    for (const failure of failures) {
+      expect(failure.status).toBe(500);
+      expect(await failure.json()).toMatchObject({ code: expect.any(String) });
+    }
+  } finally {
+    vi.restoreAllMocks();
+  }
+
+  const output = logged.map((value) => inspect(value, { depth: 10 })).join('\n');
+  expect(output).toContain('no such table');
+  expect(output).not.toContain(token);
+  expect(output).not.toContain(sessionToken);
+  expect(output).not.toMatch(/params: /);
 });
 
 test('a reset link changes the password once and signs out other sessions', async () => {
