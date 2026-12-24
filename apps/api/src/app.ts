@@ -7,12 +7,23 @@ import type { Auth, SessionUser } from './auth.ts';
 import type { Database } from './db/client.ts';
 import { loggable } from './errors.ts';
 import { ApiError } from './http.ts';
+import type { Jobs } from './jobs.ts';
 import { requireUser } from './permissions.ts';
+import type { Files } from './photos.ts';
+import { photoFileRoutes, photoRoutes } from './routes/photos.ts';
 import { reportRoutes } from './routes/reports.ts';
 import { staffReportRoutes } from './routes/staff-reports.ts';
 
 /** What requests need from outside. Built by src/index.ts, and by the tests. */
-export type Services = { db: Database; auth: Auth; webOrigins: string[] };
+export type Services = {
+  db: Database;
+  auth: Auth;
+  webOrigins: string[];
+  /** Report photos, in R2. */
+  files: Files;
+  /** Work to do after answering, on a queue. */
+  jobs: Jobs;
+};
 
 export type AppEnv<Bindings extends object = object> = {
   Bindings: Bindings;
@@ -27,10 +38,12 @@ export function createApp<Bindings extends object>(services: (env: Bindings) => 
 
   // New services for every request: a Worker can't reuse one request's connections in another.
   app.use(async (c, next) => {
-    const { db, auth, webOrigins } = services(c.env);
+    const { db, auth, webOrigins, files, jobs } = services(c.env);
     c.set('db', db);
     c.set('auth', auth);
     c.set('webOrigins', webOrigins);
+    c.set('files', files);
+    c.set('jobs', jobs);
     await next();
   });
 
@@ -43,6 +56,8 @@ export function createApp<Bindings extends object>(services: (env: Bindings) => 
   );
 
   app.get('/health', (c) => c.json({ ok: true }));
+
+  app.route('/photos', photoFileRoutes);
 
   app.on(['GET', 'POST'], '/api/auth/*', (c) => c.get('auth').handler(c.req.raw));
 
@@ -84,6 +99,7 @@ export function createApp<Bindings extends object>(services: (env: Bindings) => 
   });
 
   app.route('/api/reports', reportRoutes);
+  app.route('/api/reports', photoRoutes);
   app.route('/api/staff/reports', staffReportRoutes);
 
   app.notFound((c) => c.json({ code: 'NOT_FOUND', message: 'Not found.' }, 404));

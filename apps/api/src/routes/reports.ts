@@ -14,6 +14,7 @@ import {
 } from '../domain.ts';
 import { ApiError, jsonBody } from '../http.ts';
 import { requireUser } from '../permissions.ts';
+import { listPhotos, photoUrl, withThumbnail } from '../photos.ts';
 import { requiredLine } from '../validation.ts';
 
 /*
@@ -40,6 +41,7 @@ const selectReports = (db: Database | Transaction, userId: string | undefined) =
       area: reports.area,
       latitude: reports.latitude,
       longitude: reports.longitude,
+      thumbnailKey: reports.thumbnailKey,
       status: reports.status,
       statusNote: reports.statusNote,
       assignedTo: reports.assignedTo,
@@ -111,7 +113,7 @@ export const reportRoutes = new Hono<AppEnv>()
       // Merged reports are shown through the group they were merged into.
       .where(and(inArray(reports.status, openStatuses), isNull(reports.mergedInto)))
       .orderBy(desc(reports.createdAt));
-    return c.json({ reports: open });
+    return c.json({ reports: open.map((report) => withThumbnail(c, report)) });
   })
 
   /** Everything the caller filed or joined, closed and merged ones included. */
@@ -120,7 +122,7 @@ export const reportRoutes = new Hono<AppEnv>()
     const mine = await selectReports(c.get('db'), id)
       .where(eq(supporters.userId, id))
       .orderBy(desc(reports.createdAt));
-    return c.json({ reports: mine });
+    return c.json({ reports: mine.map((report) => withThumbnail(c, report)) });
   })
 
   .get('/:id', async (c) => {
@@ -135,7 +137,18 @@ export const reportRoutes = new Hono<AppEnv>()
       (await db.query.confirmations.findFirst({
         where: and(eq(confirmations.reportId, report.id), eq(confirmations.userId, user.id)),
       }));
-    return c.json({ ...report, myAnswer: answer?.value ?? null });
+    const photos = await listPhotos(db, eq(reports.id, report.id));
+    return c.json({
+      ...withThumbnail(c, report),
+      myAnswer: answer?.value ?? null,
+      photos: photos.map(({ id, key, position, userId, createdAt }) => ({
+        id,
+        url: photoUrl(c, key),
+        position,
+        mine: userId === user?.id,
+        createdAt,
+      })),
+    });
   })
 
   .post('/', requireUser, jsonBody(newReport), async (c) => {
@@ -166,7 +179,7 @@ export const reportRoutes = new Hono<AppEnv>()
       }
       return { created: !existing, report: await findReport(tx, fields.id, user.id) };
     });
-    return c.json(report, created ? 201 : 200);
+    return c.json(withThumbnail(c, report), created ? 201 : 200);
   })
 
   .patch('/:id', requireUser, jsonBody(reportEdit), async (c) => {
@@ -184,7 +197,7 @@ export const reportRoutes = new Hono<AppEnv>()
       }
       return findReport(tx, id, user.id);
     });
-    return c.json(report);
+    return c.json(withThumbnail(c, report));
   })
 
   /** "Looks the same": adds the caller to a report. Joining twice changes nothing. */
@@ -206,7 +219,7 @@ export const reportRoutes = new Hono<AppEnv>()
         .where(eq(reports.id, id));
       return findReport(tx, id, user.id);
     });
-    return c.json(report);
+    return c.json(withThumbnail(c, report));
   })
 
   /** "Is it still there?" (FR-11). One answer per person, which can't be changed. */
@@ -242,7 +255,7 @@ export const reportRoutes = new Hono<AppEnv>()
           .where(eq(reports.id, id));
         return findReport(tx, id, user.id);
       });
-      return c.json({ ...report, myAnswer: value });
+      return c.json({ ...withThumbnail(c, report), myAnswer: value });
     },
   )
 
@@ -276,6 +289,6 @@ export const reportRoutes = new Hono<AppEnv>()
           .where(eq(reports.id, id));
         return findReport(tx, id, user.id);
       });
-      return c.json(report);
+      return c.json(withThumbnail(c, report));
     },
   );

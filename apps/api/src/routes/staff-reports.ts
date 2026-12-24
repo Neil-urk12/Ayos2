@@ -1,4 +1,4 @@
-import { and, desc, eq, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -9,6 +9,7 @@ import { reports } from '../db/schema.ts';
 import { openStatuses } from '../domain.ts';
 import { ApiError, jsonBody } from '../http.ts';
 import { requireStaff } from '../permissions.ts';
+import { listPhotos, photoUrl, withThumbnail } from '../photos.ts';
 
 /*
  * The staff queue. Changes go to a whole issue group, the lead and every report merged into it, so
@@ -28,7 +29,7 @@ function updateGroup(
   db: Database,
   id: string,
   changes: (lead: Report) => SQLiteUpdateSetSource<typeof reports>,
-  only?: ReturnType<typeof eq>,
+  only?: SQL,
 ) {
   return db.transaction(async (tx) => {
     const [lead] = await tx.select().from(reports).where(eq(reports.id, id));
@@ -57,7 +58,15 @@ export const staffReportRoutes = new Hono<AppEnv>()
   // days and load older ones only for the All reports page.
   .get('/', async (c) => {
     const all = await c.get('db').select().from(reports).orderBy(desc(reports.createdAt));
-    return c.json({ reports: all });
+    return c.json({ reports: all.map((report) => withThumbnail(c, report)) });
+  })
+
+  /** The photos on a report and on every report merged into it. */
+  .get('/:id/photos', async (c) => {
+    const photos = await listPhotos(c.get('db'), inGroup(c.req.param('id')));
+    return c.json({
+      photos: photos.map(({ key, ...photo }) => ({ ...photo, url: photoUrl(c, key) })),
+    });
   })
 
   .post(
@@ -88,7 +97,7 @@ export const staffReportRoutes = new Hono<AppEnv>()
           fixReviewedCount: sql`case when ${reports.id} = ${lead.id} then ${reports.confirmFixed} else ${reports.fixReviewedCount} end`,
         }),
       }));
-      return c.json({ reports: group });
+      return c.json({ reports: group.map((report) => withThumbnail(c, report)) });
     },
   )
 
@@ -100,7 +109,7 @@ export const staffReportRoutes = new Hono<AppEnv>()
       const id = c.req.param('id');
       const { severity } = c.req.valid('json');
       const group = await updateGroup(c.get('db'), id, () => ({ severity }), eq(reports.id, id));
-      return c.json({ reports: group });
+      return c.json({ reports: group.map((report) => withThumbnail(c, report)) });
     },
   )
 
@@ -111,7 +120,7 @@ export const staffReportRoutes = new Hono<AppEnv>()
     async (c) => {
       const { note: statusNote } = c.req.valid('json');
       const group = await updateGroup(c.get('db'), c.req.param('id'), () => ({ statusNote }));
-      return c.json({ reports: group });
+      return c.json({ reports: group.map((report) => withThumbnail(c, report)) });
     },
   )
 
@@ -134,7 +143,7 @@ export const staffReportRoutes = new Hono<AppEnv>()
         // Removing again mustn't save 'removed' as the status to go back to.
         ne(reports.status, 'removed'),
       );
-      return c.json({ reports: group });
+      return c.json({ reports: group.map((report) => withThumbnail(c, report)) });
     },
   )
 
@@ -151,7 +160,7 @@ export const staffReportRoutes = new Hono<AppEnv>()
       }),
       eq(reports.status, 'removed'),
     );
-    return c.json({ reports: group });
+    return c.json({ reports: group.map((report) => withThumbnail(c, report)) });
   })
 
   /**
@@ -170,5 +179,5 @@ export const staffReportRoutes = new Hono<AppEnv>()
       }),
       eq(reports.id, id),
     );
-    return c.json({ reports: group });
+    return c.json({ reports: group.map((report) => withThumbnail(c, report)) });
   });

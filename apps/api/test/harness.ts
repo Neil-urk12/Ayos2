@@ -13,10 +13,21 @@ import { createAuth } from '../src/auth.ts';
 import type { Database } from '../src/db/client.ts';
 import * as schema from '../src/db/schema.ts';
 import type { UserRole } from '../src/domain.ts';
+import { EMBEDDING_MODEL, type Ai } from '../src/embedding.ts';
+import { runJobs, type Job } from '../src/jobs.ts';
+import type { Files } from '../src/photos.ts';
 
 export const API = 'http://localhost:8787';
 export const DASHBOARD = 'http://localhost:5173';
 export const PASSWORD = 'correct horse battery';
+
+/** An 8×8 grey square, made with Pillow. */
+const PIXEL = Buffer.from(
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABsSFBcUERsXFhceHBsgKEIrKCUlKFE6PTBCYFVlZF9VXVtqeJmBanGQ' +
+    'c1tdhbWGkJ6jq62rZ4C8ybqmx5moq6T/wAALCAAIAAgBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAA' +
+    'AAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AP//Z',
+  'base64',
+);
 
 /** An empty database with the real migrations applied, deleted when the test ends. */
 export async function testDatabase(): Promise<Database> {
@@ -33,6 +44,7 @@ export async function testDatabase(): Promise<Database> {
   return db;
 }
 
+/** `body` is sent as JSON, or as it is if it's bytes. */
 type CallOptions = { body?: unknown; cookie?: string; ip?: string; origin?: string };
 
 /** The whole API on an empty database. */
@@ -46,22 +58,28 @@ export async function testApi() {
     webOrigins: [DASHBOARD],
     sendResetLink: (email, url) => void resetLinks.push({ email, url }),
   });
-  const app = createApp(() => ({ db, auth, webOrigins: [DASHBOARD] }));
+  const bucket = fakeBucket();
+  const queue = fakeQueue();
+  const services = { db, auth, webOrigins: [DASHBOARD], files: bucket.files, jobs: queue.jobs };
+  const app = createApp(() => services);
 
   let calls = 0;
   async function call(method: string, path: string, options: CallOptions = {}) {
     calls += 1;
     const { body, cookie, origin = DASHBOARD } = options;
+    const isBytes = body instanceof Uint8Array;
     return app.request(`${API}${path}`, {
       method,
       headers: {
         origin,
         // A new visitor each time, so only the rate limit test runs into the limit.
         'cf-connecting-ip': options.ip ?? `10.0.${calls >> 8}.${calls & 255}`,
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(body === undefined
+          ? {}
+          : { 'content-type': isBytes ? 'image/jpeg' : 'application/json' }),
         ...(cookie ? { cookie } : {}),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || isBytes ? (body as BodyInit | undefined) : JSON.stringify(body),
     });
   }
 
@@ -79,7 +97,88 @@ export async function testApi() {
     await db.update(schema.user).set({ role }).where(eq(schema.user.email, email));
   }
 
-  return { app, db, call, signUp, setRole, resetLinks };
+  return { app, db, call, signUp, setRole, resetLinks, bucket, queue };
+}
+
+/** R2 in memory. Set `failing` to a method to make it throw, as when R2 is down. */
+function fakeBucket() {
+  const stored = new Map<string, Uint8Array>();
+  const bucket = { stored, failing: null as keyof Files | null, files: {} as Files };
+  const check = (method: keyof Files) => {
+    if (bucket.failing === method) throw new Error('R2 is down');
+  };
+  bucket.files = {
+    async put(key, file) {
+      check('put');
+      stored.set(key, file.slice());
+    },
+    async get(key) {
+      check('get');
+      const file = stored.get(key);
+      return file ? { arrayBuffer: async () => file.slice().buffer as ArrayBuffer } : null;
+    },
+    async delete(key) {
+      check('delete');
+      stored.delete(key);
+    },
+  };
+  return bucket;
+}
+
+/** The queue. Jobs wait in `sent` until a test delivers them. */
+function fakeQueue() {
+  const sent: Job[] = [];
+  const queue = {
+    sent,
+    failing: false,
+    jobs: {
+      async send(job: Job) {
+        if (queue.failing) throw new Error('The queue is down');
+        sent.push(job);
+      },
+    },
+    /** Delivers a job as the queue would, and returns whether it was done or has to be retried. */
+    async deliver(job: Job, tools: Parameters<typeof runJobs>[1], attempts = 1) {
+      let outcome = 'neither';
+      const message = {
+        body: job,
+        attempts,
+        ack: () => void (outcome = 'done'),
+        retry: () => void (outcome = 'retry'),
+      };
+      await runJobs([message], tools);
+      return outcome;
+    },
+  };
+  return queue;
+}
+
+/** The AI: `see` turns a photo into the first few numbers of its vector; the rest are 0. */
+export const fakeAi = (see: (photo: Buffer) => number[] | Promise<number[]>): Ai => ({
+  async run(model, input) {
+    if (model !== EMBEDDING_MODEL) throw new Error(`No such model: ${model}`);
+    const { messages } = input as { messages: { content: { image_url: { url: string } }[] }[][] };
+    const [prefix, base64] = messages[0][0].content[0].image_url.url.split(',');
+    if (prefix !== 'data:image/jpeg;base64') throw new Error(`Not a JPEG data URI: ${prefix}`);
+    const embedding = Array.from({ length: 768 }, () => 0);
+    (await see(Buffer.from(base64, 'base64'))).forEach((value, i) => (embedding[i] = value));
+    return { data: [{ object: 'embedding', index: 0, embedding }] };
+  },
+});
+
+/**
+ * A small real JPEG. `label` goes in a comment, so that photos can be told apart, and `size` pads
+ * the image data to that many bytes in all.
+ */
+export function jpeg(label = '', size = 0): Uint8Array {
+  const comment = Buffer.from(label);
+  const start = Buffer.concat([
+    Buffer.from([0xff, 0xd8, 0xff, 0xfe, 0, comment.length + 2]),
+    comment,
+    PIXEL.subarray(2, -2),
+  ]);
+  const padding = Buffer.alloc(Math.max(0, size - start.length - 2));
+  return new Uint8Array(Buffer.concat([start, padding, Buffer.from([0xff, 0xd9])]));
 }
 
 export function cookieOf(response: Response) {
