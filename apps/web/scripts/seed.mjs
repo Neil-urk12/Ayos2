@@ -1,3 +1,6 @@
+// For Firebase only, until the mobile app has moved off it. The dashboard's settings are in the API's
+// database, which has its own `pnpm seed`.
+//
 // Fills a fresh Firestore with the starting data the apps read:
 //   tips/{tipId}       the road safety tips from apps/mobile/src/data/default-tips.json
 //   settings/priority  default priority weights and duplicate thresholds
