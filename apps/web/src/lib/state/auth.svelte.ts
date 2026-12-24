@@ -91,12 +91,13 @@ class StaffAuth {
 	 * someone else can sign in from another one, and an administrator can change the person's role.
 	 */
 	watch() {
-		return poll(
+		const { stop } = poll(
 			(signal) => this.request<Account>('/api/me', { signal }),
 			(account) => this.#enter(account),
 			// request() handles a session that ended, and the reports say when the API can't be reached.
 			() => {}
 		);
+		return stop;
 	}
 
 	async signIn(email: string, password: string) {

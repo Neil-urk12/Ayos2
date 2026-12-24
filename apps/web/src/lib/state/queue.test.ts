@@ -1,11 +1,12 @@
-// What the queue, All reports and Analytics make of the API's reports.
+// What the queue, All reports and Analytics make of the API's reports. Changes to them are in
+// report-actions.test.ts.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { reportJson } from '#lib/testing/browser.ts';
 import { analytics } from './analytics.svelte.ts';
 import { queue } from './queue.svelte.ts';
 import { reportList } from './report-list.svelte.ts';
-import { DAY_MS, NOT_SAVED, reports, toReportDoc, type ReportDoc } from './reports.svelte.ts';
+import { DAY_MS, reports, toReportDoc, type ReportDoc } from './reports.svelte.ts';
 
 vi.mock('$app/env/public', () => ({ PUBLIC_API_URL: '' }));
 
@@ -97,30 +98,31 @@ describe('the queue', () => {
 		expect(issue('DONE').status).toBe('In progress');
 	});
 
-	it('keeps an unsent update when the reports change', () => {
+	it('keeps an unsent update when the reports change, and says that they did', () => {
+		expect(issue('LEAD').unsentUpdate).toBeNull();
 		queue.setDraft('LEAD', 'Fixed by Friday');
+		expect(issue('LEAD')).toMatchObject({
+			residentUpdate: 'Fixed by Friday',
+			unsentUpdate: { current: 'Crew on the way', outdated: false }
+		});
 		reports.docs = reports.docs.map((d) => ({ ...d, statusNote: 'Changed by a colleague' }));
-		expect(issue('LEAD').residentUpdate).toBe('Fixed by Friday');
+		queue.setDraft('LEAD', 'Fixed by Monday');
+		expect(issue('LEAD')).toMatchObject({
+			residentUpdate: 'Fixed by Monday',
+			unsentUpdate: { current: 'Changed by a colleague', outdated: true }
+		});
+		queue.discardDraft('LEAD');
+		expect(issue('LEAD')).toMatchObject({
+			residentUpdate: 'Changed by a colleague',
+			unsentUpdate: null
+		});
 	});
-});
 
-describe('actions that aren’t connected to the API yet', () => {
-	it.each([
-		['the status', () => queue.setStatus('LEAD', 'Resolved')],
-		['the severity', () => queue.setSeverity('LEAD', '1 · Low: intermittent')],
-		['an unmerge', () => queue.unmergeReport('LEAD', 'CHILD')],
-		['a removal', () => queue.removeIssue('LEAD', 'Not a pothole')],
-		['a restore', () => queue.restoreIssue('GONE')],
-		['“keep open”', () => queue.dismissLooksFixed('LEAD')],
-		['“photos checked”', () => queue.markPhotosChecked('LEAD')],
-		['an update', () => queue.sendUpdate('LEAD')]
-	])('say that %s wasn’t saved, and change nothing', async (_, act) => {
-		const before = reports.docs;
-		queue.setDraft('LEAD', 'Fixed by Friday');
-		expect(await act()).not.toBe(true);
-		expect(queue.feedback).toContain(NOT_SAVED);
-		expect(reports.docs).toBe(before);
-		expect(queue.drafts.LEAD).toBe('Fixed by Friday');
+	it('has no unsent update once the text is back to what residents see', () => {
+		queue.setDraft('LEAD', 'Crew on the way ');
+		expect(issue('LEAD')).toMatchObject({ residentUpdate: 'Crew on the way ', unsentUpdate: null });
+		queue.setDraft('LEAD', 'Crew on the way');
+		expect(queue.drafts).toEqual({});
 	});
 });
 

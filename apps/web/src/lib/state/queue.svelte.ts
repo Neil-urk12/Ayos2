@@ -1,14 +1,15 @@
+import { ApiError } from '#lib/api.ts';
 import {
 	categoryLabels,
 	DAY_MS,
 	formatDay,
 	formatDayTime,
 	manualCheckReason,
-	NOT_SAVED,
 	reports,
 	statusLabels,
 	type LatLng,
-	type ReportDoc
+	type ReportDoc,
+	type StatusCode
 } from './reports.svelte.ts';
 import { csvCell, downloadCsv } from './report-list.svelte.ts';
 import { settings, type Settings } from './settings.svelte.ts';
@@ -51,8 +52,38 @@ export interface IssueGroup {
 	unreviewedFixed: number;
 	/** Reports in the group whose photo check failed or timed out, with the reason. */
 	manualChecks: { id: string; reason: string }[];
+	/** The "Update to residents" box: what staff are writing, or else what residents see now. */
 	residentUpdate: string;
+	/** Set while that box has text that hasn't been sent. */
+	unsentUpdate: {
+		/** What residents see now, or empty. */
+		current: string;
+		/** That has changed since staff started writing, say because a colleague sent an update. */
+		outdated: boolean;
+	} | null;
 	reportItems: GroupReportItem[];
+}
+
+/** An "Update to residents" that hasn't been sent. */
+interface Draft {
+	text: string;
+	/** What residents saw when staff started writing. */
+	over: string;
+}
+
+/** A change that's being saved, by the last part of its API route. */
+export interface Saving {
+	action:
+		| 'status'
+		| 'severity'
+		| 'note'
+		| 'remove'
+		| 'restore'
+		| 'keep-open'
+		| 'photos-checked'
+		| 'unmerge';
+	/** The report being unmerged. */
+	reportId?: string;
 }
 
 /** The staff severity dropdown's options, by severity. */
@@ -89,8 +120,9 @@ export function priorityScore(
 	);
 }
 
-function buildGroup(lead: ReportDoc, drafts: Record<string, string>, now: number): IssueGroup {
+function buildGroup(lead: ReportDoc, draft: Draft | undefined, now: number): IssueGroup {
 	const children = reports.childrenOf(lead.id);
+	const currentUpdate = lead.statusNote ?? '';
 	const members = [lead, ...children];
 	const firstMs = Math.min(...members.map((m) => m.createdAt.getTime()));
 	const ageDays = Math.max(0, Math.floor((now - firstMs) / DAY_MS));
@@ -131,7 +163,11 @@ function buildGroup(lead: ReportDoc, drafts: Record<string, string>, now: number
 			const reason = manualCheckReason(m, now);
 			return reason ? [{ id: m.id, reason }] : [];
 		}),
-		residentUpdate: drafts[lead.id] ?? lead.statusNote ?? '',
+		residentUpdate: draft?.text ?? currentUpdate,
+		unsentUpdate:
+			draft && draft.text.trim() !== currentUpdate.trim()
+				? { current: currentUpdate, outdated: draft.over !== currentUpdate }
+				: null,
 		reportItems: [
 			{
 				id: lead.id,
@@ -166,21 +202,43 @@ export const statusFilterOptions: { value: StatusFilter; label: string }[] = [
 	{ value: 'ALL', label: 'All statuses' }
 ];
 
+const statusCodes = Object.fromEntries(
+	Object.entries(statusLabels).map(([code, label]) => [label, code])
+) as Record<IssueStatus, StatusCode>;
+
+/** What to tell staff when a change didn't work; `what` completes "Couldn’t …". */
+function failureText(what: string, error: unknown) {
+	const status = error instanceof ApiError ? error.status : null;
+	if (status === 401) return `Couldn’t ${what}: your session had ended.`;
+	if (status !== null && status >= 400 && status < 500)
+		return `Couldn’t ${what}: ${(error as ApiError).message}`;
+	// The API may have saved it before the connection, or the API itself, failed.
+	const why = status === 0 ? 'the server didn’t answer' : 'something went wrong on the server';
+	return `Tried to ${what}, but ${why}, so it may or may not have been saved. Check what this page shows once it has refreshed before you try again.`;
+}
+
 class QueueState {
 	selectedCategory = $state<string>('ALL');
 	selectedBarangay = $state<string>('ALL');
 	selectedStatus = $state<StatusFilter>('OPEN');
 	selectedIssueId = $state<string | null>(null);
+	/** How the last change went, with a line for each if several were being saved at once. */
 	feedback = $state<string | null>(null);
+	/** What's being saved, by group id. A group takes one change at a time; see reports.change(). */
+	saving = $state<Record<string, Saving | undefined>>({});
 	/** The issue whose "Remove report" confirmation is open, if any. */
 	removingIssueId = $state<string | null>(null);
 	/** Unsent "Update to residents" text, by group id. */
-	drafts = $state<Record<string, string>>({});
+	drafts = $state<Record<string, Draft>>({});
+	/** Reasons typed for removals that aren't saved yet, by group id. */
+	reasons = $state<Record<string, string>>({});
 
 	/** Every issue group: reports that aren't merged into another one. */
 	items = $derived.by(() => {
 		const now = reports.now;
-		return reports.docs.filter((d) => !d.mergedInto).map((d) => buildGroup(d, this.drafts, now));
+		return reports.docs
+			.filter((d) => !d.mergedInto)
+			.map((d) => buildGroup(d, this.drafts[d.id], now));
 	});
 
 	categories = $derived(Array.from(new Set(this.items.map((i) => i.category))).sort());
@@ -234,91 +292,158 @@ class QueueState {
 		this.selectedIssueId = id;
 	}
 
+	/** Leaves the feedback: what they changed last may have failed as they left. */
 	closeIssue() {
-		this.feedback = null;
 		this.removingIssueId = null;
 		this.selectedIssueId = null;
 	}
 
-	/*
-	 * Changing reports. None of these reach the API yet, so each says that nothing was saved. The
-	 * API has a route for each, at /api/staff/reports/{lead's id}/…, which applies the change to
-	 * every report in the group, checks what else staff did meanwhile, and answers with the reports
-	 * it changed. To connect one, call it with staff.request, show the error's message if it fails,
-	 * and put the answer into reports.docs; see poll() for the load that may be under way then.
-	 */
+	/** Clears what earlier changes said, unless others are still being saved: then it's added to. */
+	#clearFeedback() {
+		if (Object.keys(this.saving).length === 0) this.feedback = null;
+	}
 
-	/** To: status, { status }. */
+	#say(text: string) {
+		this.feedback = this.feedback ? `${this.feedback}\n${text}` : text;
+	}
+
+	/**
+	 * Saves a change to every report in the group, and returns whether it's certain that it worked. If
+	 * not, it says so; `what` completes "Couldn’t …" there. Ignored while the group has another change
+	 * being saved, such as the first of two clicks.
+	 */
+	async #save(issueId: string, saving: Saving, what: string, body?: unknown) {
+		if (this.saving[issueId]) return false;
+		this.#clearFeedback();
+		this.saving[issueId] = saving;
+		try {
+			await reports.change(issueId, saving.action, body);
+			return true;
+		} catch (error) {
+			console.warn(`[queue] Couldn’t ${what}:`, error);
+			this.#say(failureText(what, error));
+			return false;
+		} finally {
+			delete this.saving[issueId];
+		}
+	}
+
+	/** Sets the status on the group and every merged report, so each resident sees it. */
 	async setStatus(issueId: string, label: IssueStatus) {
 		if (label === 'Removed') {
 			this.removingIssueId = issueId;
 			return;
 		}
-		this.feedback = NOT_SAVED;
+		const what = `update the status of ${issueId}`;
+		if (await this.#save(issueId, { action: 'status' }, what, { status: statusCodes[label] }))
+			this.#say(`Status set to ${label} on ${issueId}.`);
 	}
 
-	/** To: severity, { severity }. */
 	async setSeverity(issueId: string, option: string) {
 		const severity = Number.parseInt(option, 10);
 		if (!Number.isInteger(severity)) return;
-		this.feedback = NOT_SAVED;
+		// The new score says that it worked.
+		await this.#save(issueId, { action: 'severity' }, `save the severity of ${issueId}`, {
+			severity
+		});
 	}
 
 	setDraft(issueId: string, text: string) {
-		this.drafts[issueId] = text;
+		const current = reports.byId(issueId)?.statusNote ?? '';
+		if (text === current) this.discardDraft(issueId);
+		else this.drafts[issueId] = { text, over: this.drafts[issueId]?.over ?? current };
 	}
 
-	/** Splits a merged report back out into its own group. To: unmerge, { reportId }. */
+	/** Goes back to what residents see now. */
+	discardDraft(issueId: string) {
+		delete this.drafts[issueId];
+	}
+
+	/** Splits a merged report back out into its own group. */
 	async unmergeReport(issueId: string, reportCode: string) {
-		this.feedback = `${reportCode} is still merged into ${issueId}. ${NOT_SAVED}`;
+		const saving: Saving = { action: 'unmerge', reportId: reportCode };
+		const what = `unmerge ${reportCode} from ${issueId}`;
+		if (await this.#save(issueId, saving, what, { reportId: reportCode }))
+			this.#say(`Unmerged ${reportCode} from ${issueId}.`);
 	}
 
 	/**
 	 * Removes an invalid issue group (FR-20): every report in it becomes 'removed', which takes it
 	 * off the mobile map, list and similar-issue check, and out of the queue and duplicate review.
 	 * The reason is posted as the status note, so reporters are told why. Restorable.
-	 * To: remove, { reason }. Returns whether it was removed.
+	 * Returns whether it was removed.
 	 */
 	async removeIssue(issueId: string, reason: string) {
-		if (!reason.trim()) {
-			this.feedback = 'Give a reason for removing it; reporters will see it.';
+		const note = reason.trim();
+		if (!note) {
+			this.#clearFeedback();
+			this.#say('Give a reason for removing it; reporters will see it.');
 			return false;
 		}
-		this.feedback = `${issueId} wasn’t removed. ${NOT_SAVED}`;
-		return false;
+		if (!(await this.#save(issueId, { action: 'remove' }, `remove ${issueId}`, { reason: note })))
+			return false;
+		delete this.reasons[issueId];
+		if (this.removingIssueId === issueId) this.removingIssueId = null;
+		// The API leaves a report alone that a colleague has removed already.
+		const shown = reports.byId(issueId)?.statusNote ?? note;
+		if (shown !== note) {
+			this.#say(
+				`${issueId} had already been removed, so your reason wasn’t used. Reporters see: “${shown}”`
+			);
+			return true;
+		}
+		const merged = reports.childrenOf(issueId).length;
+		const withMerged = merged
+			? ` and its ${merged} merged ${merged === 1 ? 'report' : 'reports'}`
+			: '';
+		this.#say(
+			`Removed ${issueId}${withMerged}. It’s off the queue now; you can restore it from All reports.`
+		);
+		return true;
 	}
 
-	/** Undoes removeIssue: puts back each report's status and note from before. To: restore. */
+	/** Undoes removeIssue: puts back each report's status and note from before. */
 	async restoreIssue(issueId: string) {
-		this.feedback = `${issueId} wasn’t restored. ${NOT_SAVED}`;
+		if (await this.#save(issueId, { action: 'restore' }, `restore ${issueId}`))
+			this.#say(`Restored ${issueId}.`);
 	}
 
 	/**
 	 * Clears the "Looks fixed" flag without resolving: staff checked and it's still broken. New
-	 * "Looks fixed" answers after this flag it again. To: keep-open, { seen: confirmFixed as shown }.
+	 * "Looks fixed" answers after this flag it again, also ones that aren't on the page yet.
 	 */
 	async dismissLooksFixed(issueId: string) {
-		this.feedback = `The answers on ${issueId} aren’t marked as reviewed. ${NOT_SAVED}`;
+		const seen = reports.byId(issueId)?.confirmFixed;
+		if (seen === undefined) return;
+		if (await this.#save(issueId, { action: 'keep-open' }, `keep ${issueId} open`, { seen }))
+			this.#say(`Kept ${issueId} open; the “Looks fixed” answers are marked as reviewed.`);
 	}
 
-	/**
-	 * Clears "Needs manual check": staff looked at the group's flagged photos themselves.
-	 * To: photos-checked.
-	 */
+	/** Clears "Needs manual check": staff looked at the group's flagged photos themselves. */
 	async markPhotosChecked(issueId: string) {
-		this.feedback = `The photos on ${issueId} aren’t marked as checked. ${NOT_SAVED}`;
+		const what = `mark the photos on ${issueId} as checked`;
+		if (await this.#save(issueId, { action: 'photos-checked' }, what))
+			this.#say(`Marked the photos on ${issueId} as checked.`);
 	}
 
-	/** Posts the update as the status note on every report in the group. To: note, { note }. */
+	/** Posts the update as the status note on every report in the group. */
 	async sendUpdate(issueId: string) {
 		const issue = this.items.find((i) => i.id === issueId);
 		if (!issue) return;
-		if (!issue.residentUpdate.trim()) {
-			this.feedback = 'Write an update before sending it.';
+		const text = issue.residentUpdate;
+		const note = text.trim();
+		if (!note) {
+			this.#clearFeedback();
+			this.#say('Write an update before sending it.');
 			return;
 		}
-		// The draft stays, so nothing they wrote is lost.
-		this.feedback = `Update not sent. ${NOT_SAVED}`;
+		const what = `send the update on ${issueId}`;
+		if (!(await this.#save(issueId, { action: 'note' }, what, { note }))) return;
+		// They may have gone on writing meanwhile. That's the start of another update.
+		const draft = this.drafts[issueId];
+		if (draft?.text === text) this.discardDraft(issueId);
+		else if (draft) draft.over = note;
+		this.#say(`Update sent to all ${issue.reports} reporters on ${issue.groupCode}.`);
 	}
 
 	exportCsv() {

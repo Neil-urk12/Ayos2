@@ -1,5 +1,5 @@
 import { ApiError } from '#lib/api.ts';
-import { poll } from '#lib/poll.ts';
+import { poll, type Polling } from '#lib/poll.ts';
 import { staff } from './auth.svelte.ts';
 
 export type CategoryCode = 'road' | 'drainage' | 'streetlight' | 'sidewalk';
@@ -78,6 +78,12 @@ export type ReportJson = {
 		: ReportDoc[Field];
 };
 
+/**
+ * A report as the API answers a change with it. Working these fields out takes more queries, so only
+ * the list has them.
+ */
+type ChangedReport = Omit<ReportJson, 'imageScores' | 'notDuplicateOf' | 'mergedByName'>;
+
 const toDate = (value: string | null) => (value === null ? null : new Date(value));
 
 export function toReportDoc(json: ReportJson): ReportDoc {
@@ -138,12 +144,15 @@ export function formatDayTime(date: Date) {
 	return `${formatDay(date)}, ${hours % 12 || 12}:${minutes} ${hours < 12 ? 'AM' : 'PM'}`;
 }
 
+/** Whether staff still have to deal with it. */
+const isOpen = (d: ReportDoc) => d.status !== 'resolved' && d.status !== 'removed';
+
 /**
- * What staff are told instead of a change being saved, while the actions that change reports,
- * review duplicates and save settings still have to be connected to the API.
+ * What staff are told instead of a change being saved, while the actions that review duplicates and
+ * save settings still have to be connected to the API.
  */
 export const NOT_SAVED =
-	'Not saved. The dashboard can’t make changes until its move to the new server is finished.';
+	'Not saved. This part of the dashboard still has to be moved to the new server.';
 
 /** Copy of every report, kept up to date and shared by the queue and duplicate review. */
 class ReportsState {
@@ -155,21 +164,27 @@ class ReportsState {
 	/** Ticks every minute, so time-based flags (a timed-out photo check) update on their own. */
 	now = $state(Date.now());
 
+	#polling: Polling | null = null;
+	/** The list as it was last loaded, or empty once `docs` have changed since. */
+	#lastText = '';
+	/** How many lists have come in. */
+	#loads = 0;
+
 	/** Starts polling; returns a function that stops. Call once signed in as staff. */
 	start() {
 		const tick = setInterval(() => (this.now = Date.now()), 60_000);
-		let last = '';
 		let loadedAt = '';
-		const stopPolling = poll(
+		const polling = poll(
 			// shortcut: loads every report ever filed; see the same note on the API's route.
 			(signal) => staff.request<{ reports: ReportJson[] }>('/api/staff/reports', { signal }),
 			(data) => {
+				this.#loads += 1;
 				loadedAt = formatDayTime(new Date());
 				this.error = null;
 				// Most of the time nothing changed. Then leave the pages alone.
 				const text = JSON.stringify(data.reports);
-				if (this.loaded && text === last) return;
-				last = text;
+				if (this.loaded && text === this.#lastText) return;
+				this.#lastText = text;
 				this.docs = data.reports.map(toReportDoc);
 				this.loaded = true;
 			},
@@ -181,10 +196,66 @@ class ReportsState {
 					: `Couldn’t load reports.${why}`;
 			}
 		);
+		this.#polling = polling;
 		return () => {
 			clearInterval(tick);
-			stopPolling();
+			polling.stop();
+			this.#polling = null;
 		};
+	}
+
+	/**
+	 * Saves a change to an issue group: `action` is the last part of an API route under
+	 * /api/staff/reports/{lead's id}/. The API answers with the reports it changed, which are shown at
+	 * once. Throws if it didn't work, or may not have, and then loads the list again.
+	 *
+	 * Make one change to a group at a time: each answer has the whole group as it was then, so an
+	 * earlier one that comes in last would undo the later one here.
+	 */
+	async change(leadId: string, action: string, body?: unknown) {
+		const polling = this.#polling;
+		const loads = this.#loads;
+		try {
+			const { reports: changed } = await staff.request<{ reports: ChangedReport[] }>(
+				`/api/staff/reports/${encodeURIComponent(leadId)}/${action}`,
+				{ method: 'POST', body }
+			);
+			// They signed out meanwhile, and maybe in again, which loads a new list.
+			if (polling !== this.#polling) return;
+			const complete = this.#show(changed);
+			// A list that's on its way may be from before the change, and one that came in during it from
+			// after the answer, with what a colleague did next.
+			if (!complete || polling?.loading() || loads !== this.#loads) polling?.refresh();
+		} catch (error) {
+			if (staff.signedIn) this.#polling?.refresh();
+			throw error;
+		}
+	}
+
+	/** Puts changed reports into the list. Returns whether that's all there is to update in it. */
+	#show(changed: ChangedReport[]) {
+		let complete = true;
+		const after = changed.map((json) => {
+			const before = this.byId(json.id);
+			const { imageScores, mergedByName } = before ?? { imageScores: {}, mergedByName: null };
+			let notDuplicateOf = before?.notDuplicateOf ?? [];
+			// Unmerging says that it's not a duplicate. Duplicate review would suggest the same again.
+			if (before?.mergedInto && !json.mergedInto)
+				notDuplicateOf = [...notDuplicateOf, before.mergedInto];
+			const doc = toReportDoc({ imageScores, notDuplicateOf, mergedByName, ...json });
+			// Those three fields change when a report is merged or unmerged, or is back in review.
+			if (before?.mergedInto !== doc.mergedInto || (isOpen(doc) && !isOpen(before)))
+				complete = false;
+			return doc;
+		});
+		this.docs = [
+			...after.filter((d) => !this.byId(d.id)),
+			...this.docs.map((d) => after.find(({ id }) => id === d.id) ?? d)
+		];
+		// Or the next list would be skipped if it's the same as the last one, say because a colleague
+		// has put back what was changed here.
+		this.#lastText = '';
+		return complete;
 	}
 
 	stop() {
