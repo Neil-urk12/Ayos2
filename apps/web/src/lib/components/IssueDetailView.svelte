@@ -9,11 +9,11 @@
 
 	const weights = $derived(settings.current.weights);
 
-	// A string, so the effect only reruns when the group's reports change, not on every snapshot.
-	const memberKey = $derived(issue.reportItems.map((r) => r.id).join(','));
-	const memberIds = $derived(memberKey.split(','));
-	$effect(() => photos.watch(memberKey.split(',')));
-	const groupPhotos = $derived(photos.forReports(memberIds));
+	// Derived, so the effect only reruns for another issue, not every time the reports change.
+	const issueId = $derived(issue.id);
+	$effect(() => photos.watch([issueId]));
+	const loadedPhotos = $derived(photos.of(issueId));
+	const groupPhotos = $derived(loadedPhotos?.photos ?? null);
 </script>
 
 <div class="detail-topbar">
@@ -24,11 +24,11 @@
 	<div class="top-actions">
 		<select
 			value={issue.status}
-			onchange={(e) => {
-				const label = e.currentTarget.value as IssueStatus;
-				// Removed needs a reason first (the form below), so keep showing the current status.
-				if (label === 'Removed' && issue.status !== 'Removed') e.currentTarget.value = issue.status;
-				queue.setStatus(issue.id, label);
+			onchange={async (e) => {
+				const select = e.currentTarget;
+				await queue.setStatus(issue.id, select.value as IssueStatus);
+				// It may not have changed: saving can fail, and Removed needs a reason first (below).
+				select.value = issue.status;
 			}}
 			aria-label="Issue status"
 			class="status-select"
@@ -121,7 +121,9 @@
 	<div class="left-col">
 		<section class="panel" aria-label="Photos from all reports">
 			<h2>Photos from all reports</h2>
-			{#if groupPhotos === null}
+			{#if groupPhotos === null && loadedPhotos?.failed}
+				<p class="muted-note" role="alert">Couldn’t load the photos. Trying again…</p>
+			{:else if groupPhotos === null}
 				<div class="photo-grid">
 					{#each { length: issue.photoCount }, i (i)}
 						<div class="photo-tile" title="Loading photo…"></div>
@@ -133,7 +135,7 @@
 				<div class="photo-grid">
 					{#each groupPhotos as photo, i (photo.id)}
 						<div class="photo-tile" title="Photo {i + 1} · {photo.reportId}">
-							<img src={photo.src} alt="Photo {i + 1} from report {photo.reportId}" loading="lazy" />
+							<img src={photo.url} alt="Photo {i + 1} from report {photo.reportId}" loading="lazy" />
 						</div>
 					{/each}
 				</div>
@@ -258,7 +260,12 @@
 				<select
 					id="staff-severity"
 					value={issue.severitySelect}
-					onchange={(e) => queue.setSeverity(issue.id, e.currentTarget.value)}
+					onchange={async (e) => {
+						const select = e.currentTarget;
+						await queue.setSeverity(issue.id, select.value);
+						// As for the status, show what's saved.
+						select.value = issue.severitySelect;
+					}}
 					class="full-select"
 				>
 					<option value="4 · Major: affects traffic">4 · Major: affects traffic</option>

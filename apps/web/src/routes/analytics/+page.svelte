@@ -18,13 +18,6 @@
 		<p class="subtitle">
 			Triage throughput, duplicate consolidation, and issue distribution across engineering categories.
 		</p>
-		{#if analytics.error}
-			<p class="sample-note" role="alert">{analytics.error}</p>
-		{:else if !analytics.loaded}
-			<p class="live-note" role="status">Loading live reports…</p>
-		{:else}
-			<p class="live-note" role="status">Live from reports in Firestore</p>
-		{/if}
 	</div>
 
 	<div class="controls">
@@ -190,25 +183,6 @@
 		margin: 4px 0 0;
 		font-size: 0.85rem;
 		color: #64748b;
-	}
-
-	.sample-note {
-		display: inline-block;
-		margin: 8px 0 0;
-		padding: 4px 10px;
-		border-radius: 6px;
-		background: #fffbeb;
-		border: 1px solid #fde68a;
-		color: #92400e;
-		font-size: 0.78rem;
-		font-weight: 600;
-	}
-
-	.live-note {
-		margin: 8px 0 0;
-		font-size: 0.78rem;
-		font-weight: 600;
-		color: #15803d;
 	}
 
 	.controls {

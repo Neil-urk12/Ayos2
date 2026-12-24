@@ -3,10 +3,10 @@
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import { weights } from '#lib/state/weights.svelte.ts';
 
-	// Show what's saved in Firestore, and refresh when it changes.
+	// Show what's saved, and refresh when that changes.
 	$effect(() => {
 		const current = settings.current;
-		untrack(() => weights.load(current));
+		untrack(() => weights.sync(current));
 	});
 </script>
 

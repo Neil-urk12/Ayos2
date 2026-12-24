@@ -20,7 +20,6 @@
 		"seed": "node scripts/seed.mjs"
 	},
 	"dependencies": {
-		"firebase": "^13.4.0",
 		"leaflet": "1.9.4"
 	},
 	"devDependencies": {

@@ -1,110 +1,56 @@
-import { collection, onSnapshot, type Timestamp } from 'firebase/firestore';
 import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 
-import { db } from '#lib/firebase.ts';
-import { reports } from './reports.svelte.ts';
+import { poll } from '#lib/poll.ts';
+import { staff } from './auth.svelte.ts';
 
-/**
- * Report photos, read live from reports/{id}/photos/{uid}_{n}. The mobile app stores them
- * in Firestore as JPEG data URIs (apps/mobile/src/lib/firebase/photos.ts), not in Cloud
- * Storage, so an <img src> can use them directly.
- */
 export interface ReportPhoto {
 	id: string;
+	/** The report in the group that it was added to. */
 	reportId: string;
-	src: string;
-	createdAt: number;
+	url: string;
 }
 
-interface Entry {
-	photos: ReportPhoto[] | null; // null while the first snapshot is loading
-	refs: number;
-	unsubscribe: () => void;
+interface GroupPhotos {
+	/** Oldest report first; null until they have loaded. */
+	photos: ReportPhoto[] | null;
+	/** The last load failed. */
+	failed: boolean;
 }
 
+/** The photos of the issue groups on screen, by the id of the group's lead report. */
 class PhotosState {
-	#entries = new SvelteMap<string, Entry>();
+	#groups = new SvelteMap<string, GroupPhotos>();
 
-	/** Listens to the photos of `reportIds` until the returned function is called. */
-	watch(reportIds: string[]) {
-		const ids = [...new Set(reportIds)];
-		// untrack: called from $effect, and #retain reads and writes #entries; tracking that
-		// would rerun the effect on every write (an endless loop that freezes the page).
-		untrack(() => {
-			for (const id of ids) this.#retain(id);
-		});
-		return () =>
-			untrack(() => {
-				for (const id of ids) this.#release(id);
+	/** Keeps the photos of these groups up to date until the returned function is called. */
+	watch(leadIds: string[]) {
+		// untrack: called from $effect, and tracking #groups would rerun the effect on every load.
+		return untrack(() => {
+			const stops = leadIds.map((id) => {
+				this.#groups.set(id, { photos: null, failed: false });
+				return poll(
+					(signal) =>
+						staff.request<{ photos: ReportPhoto[] }>(
+							`/api/staff/reports/${encodeURIComponent(id)}/photos`,
+							{ signal }
+						),
+					({ photos }) => this.#groups.set(id, { photos, failed: false }),
+					(error) => {
+						console.warn(`[photos] Could not load the photos of ${id}:`, error);
+						this.#groups.set(id, { photos: this.of(id)?.photos ?? null, failed: true });
+					}
+				);
 			});
+			return () => {
+				for (const stop of stops) stop();
+				for (const id of leadIds) this.#groups.delete(id);
+			};
+		});
 	}
 
-	#retain(reportId: string) {
-		const existing = this.#entries.get(reportId);
-		if (existing) {
-			existing.refs += 1;
-			return;
-		}
-		const entry: Entry = { photos: null, refs: 1, unsubscribe: () => {} };
-		this.#entries.set(reportId, entry);
-		entry.unsubscribe = onSnapshot(
-			collection(db, 'reports', reportId, 'photos'),
-			(snap) => {
-				const photos = snap.docs
-					.map((d) => {
-						const data = d.data({ serverTimestamps: 'estimate' });
-						return {
-							id: d.id,
-							reportId,
-							src: typeof data.data === 'string' ? data.data : '',
-							createdAt: (data.createdAt as Timestamp | undefined)?.toMillis?.() ?? 0
-						};
-					})
-					.filter((p) => p.src.startsWith('data:image/'))
-					.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
-				const current = this.#entries.get(reportId);
-				if (current) this.#entries.set(reportId, { ...current, photos });
-			},
-			(error) => {
-				console.warn(`[photos] Could not load photos for ${reportId}:`, error);
-				const current = this.#entries.get(reportId);
-				if (current) this.#entries.set(reportId, { ...current, photos: [] });
-			}
-		);
-	}
-
-	#release(reportId: string) {
-		const entry = this.#entries.get(reportId);
-		if (!entry) return;
-		entry.refs -= 1;
-		if (entry.refs > 0) return;
-		entry.unsubscribe();
-		this.#entries.delete(reportId);
-	}
-
-	/**
-	 * Photos of the given reports, in order; the report's thumbnail stands in when it has no
-	 * full photos. null while any of them is still loading and nothing has arrived yet.
-	 */
-	forReports(reportIds: string[]): ReportPhoto[] | null {
-		let loading = false;
-		const all: ReportPhoto[] = [];
-		for (const id of reportIds) {
-			const photos = this.#entries.get(id)?.photos;
-			if (photos === null || photos === undefined) {
-				loading = true;
-				continue;
-			}
-			if (photos.length > 0) all.push(...photos);
-			else {
-				const thumbnail = reports.byId(id)?.thumbnail;
-				if (thumbnail?.startsWith('data:image/')) {
-					all.push({ id: `${id}_thumbnail`, reportId: id, src: thumbnail, createdAt: 0 });
-				}
-			}
-		}
-		return loading && all.length === 0 ? null : all;
+	/** Undefined unless the group is being watched. */
+	of(leadId: string) {
+		return this.#groups.get(leadId);
 	}
 }
 

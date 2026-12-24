@@ -4,8 +4,6 @@
 	import IssueMap from '#lib/components/IssueMap.svelte';
 	import { priorityTiers, queue, statusFilterOptions } from '#lib/state/queue.svelte.ts';
 
-	const unpinned = $derived(queue.filteredItems.filter((i) => !i.location));
-
 	function open(id: string) {
 		queue.openIssue(id);
 		goto(resolve('/'));
@@ -57,25 +55,10 @@
 			<span class="legend-item"><span class="dot" style="background: {t.color};"></span>{t.tier}</span>
 		{/each}
 		<span class="count">
-			{queue.filteredItems.length - unpinned.length} of {queue.filteredItems.length} groups on the map
+			{queue.filteredItems.length} {queue.filteredItems.length === 1 ? 'group' : 'groups'} on the map
 		</span>
 	</div>
 </section>
-
-{#if unpinned.length > 0}
-	<section class="panel" aria-label="Groups without GPS">
-		<h2>Not on the map</h2>
-		<p class="muted">These reports were filed before GPS was recorded.</p>
-		<ul class="unpinned">
-			{#each unpinned as item (item.id)}
-				<li>
-					<button type="button" class="link" onclick={() => open(item.id)}>{item.title}</button>
-					<span class="muted">{item.category} · {item.street}, {item.barangay}</span>
-				</li>
-			{/each}
-		</ul>
-	</section>
-{/if}
 
 <style>
 	.page-head {
@@ -119,8 +102,7 @@
 		cursor: pointer;
 	}
 
-	.map-card,
-	.panel {
+	.map-card {
 		background: #ffffff;
 		border: 1px solid #e2e8f0;
 		border-radius: 8px;
@@ -158,52 +140,5 @@
 	.count {
 		margin-left: auto;
 		color: #64748b;
-	}
-
-	h2 {
-		margin: 0 0 4px;
-		font-size: 0.9rem;
-		font-weight: 700;
-		color: #0f172a;
-	}
-
-	.muted {
-		font-size: 0.75rem;
-		color: #64748b;
-	}
-
-	p.muted {
-		margin: 0 0 10px;
-	}
-
-	.unpinned {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-	}
-
-	.unpinned li {
-		display: flex;
-		flex-direction: column;
-		gap: 1px;
-	}
-
-	.link {
-		background: transparent;
-		border: none;
-		padding: 0;
-		text-align: left;
-		font-size: 0.84rem;
-		font-weight: 600;
-		color: #0f172a;
-		cursor: pointer;
-	}
-
-	.link:hover {
-		color: #2563eb;
-		text-decoration: underline;
 	}
 </style>

@@ -1,11 +1,10 @@
-import { doc, onSnapshot } from 'firebase/firestore';
-
-import { db } from '#lib/firebase.ts';
+import { poll } from '#lib/poll.ts';
+import { staff } from './auth.svelte.ts';
 
 /**
- * settings/priority in Firestore: priority weights and duplicate thresholds. Edited by an
- * LGU admin in the Firebase console until FR-21 has a screen; seeded by scripts/seed.mjs.
- * Any missing field falls back to these defaults (placeholders until agreed with the LGU).
+ * Priority weights and duplicate thresholds, until an admin changes them. Placeholders until
+ * agreed with the LGU. Same values as DEFAULT_PRIORITY_SETTINGS in apps/api/src/settings.ts, which
+ * fills in anything missing or unusable itself.
  */
 export const DEFAULT_SETTINGS = {
 	weights: { severity: 0.35, safety: 0.3, age: 0.15, reports: 0.2 },
@@ -18,60 +17,42 @@ export const DEFAULT_SETTINGS = {
 		windowDays: 30,
 		/** Combined score at or above which a match is suggested. */
 		threshold: 0.75,
-		/** How distance and time gap make up the combined score; should sum to 1. */
+		/** How distance and time gap make up the combined score; must sum to 1. */
 		distanceWeight: 0.6,
 		timeWeight: 0.4,
-		/** Weight of photo similarity when the on_report_created function has compared photos. */
+		/** Weight of photo similarity, when the photos have been compared. */
 		imageWeight: 0.4
 	}
 };
 
 export type Settings = typeof DEFAULT_SETTINGS;
-
-function num(value: unknown, fallback: number) {
-	return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-}
-
-function merge(data: Record<string, unknown> | undefined): Settings {
-	const w = (data?.weights ?? {}) as Record<string, unknown>;
-	const d = (data?.duplicates ?? {}) as Record<string, unknown>;
-	const dw = DEFAULT_SETTINGS.weights;
-	const dd = DEFAULT_SETTINGS.duplicates;
-	return {
-		weights: {
-			severity: num(w.severity, dw.severity),
-			safety: num(w.safety, dw.safety),
-			age: num(w.age, dw.age),
-			reports: num(w.reports, dw.reports)
-		},
-		criticalThreshold: num(data?.criticalThreshold, DEFAULT_SETTINGS.criticalThreshold),
-		duplicates: {
-			radiusMeters: num(d.radiusMeters, dd.radiusMeters),
-			windowDays: num(d.windowDays, dd.windowDays),
-			threshold: num(d.threshold, dd.threshold),
-			distanceWeight: num(d.distanceWeight, dd.distanceWeight),
-			timeWeight: num(d.timeWeight, dd.timeWeight),
-			imageWeight: num(d.imageWeight, dd.imageWeight)
-		}
-	};
-}
+/** The settings, and when they were last saved: null if they never were, and these are defaults. */
+export type SavedSettings = Settings & { updatedAt: string | null };
 
 class SettingsState {
-	current = $state<Settings>(DEFAULT_SETTINGS);
-	/** True once Firestore has answered; until then `current` is only the defaults. */
+	/** Replaced as a whole, and only when someone saved: the weights page's form starts from it. */
+	current = $state.raw<SavedSettings>({ ...DEFAULT_SETTINGS, updatedAt: null });
+	/** True once the API has answered; until then `current` is only the defaults. */
 	loaded = $state(false);
+	/** Set while they have never loaded, so scores rest on the defaults. */
+	error = $state<string | null>(null);
 
-	/** Starts listening; returns a function that stops. Call once signed in as staff. */
+	/** Starts polling; returns a function that stops. Call once signed in as staff. */
 	start() {
-		return onSnapshot(
-			doc(db, 'settings', 'priority'),
-			(snap) => {
-				this.current = merge(snap.data());
+		return poll(
+			(signal) => staff.request<SavedSettings>('/api/settings', { signal }),
+			(saved) => {
+				this.error = null;
+				if (this.loaded && saved.updatedAt === this.current.updatedAt) return;
+				this.current = saved;
 				this.loaded = true;
 			},
 			(error) => {
-				console.warn('[settings] Could not load settings; using defaults:', error);
-				this.current = DEFAULT_SETTINGS;
+				console.warn('[settings] Could not load settings:', error);
+				// Later on, the ones loaded before still hold.
+				if (!this.loaded)
+					this.error =
+						'Couldn’t load the priority settings. Scores use the default weights for now.';
 			}
 		);
 	}

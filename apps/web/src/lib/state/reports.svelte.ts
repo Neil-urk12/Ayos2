@@ -1,9 +1,9 @@
-import { collection, doc, onSnapshot, type DocumentData, type Timestamp } from 'firebase/firestore';
-
-import { db } from '#lib/firebase.ts';
+import { ApiError } from '#lib/api.ts';
+import { poll } from '#lib/poll.ts';
+import { staff } from './auth.svelte.ts';
 
 export type CategoryCode = 'road' | 'drainage' | 'streetlight' | 'sidewalk';
-/** 'removed': taken down by staff as invalid; the mobile app hides it from public views. */
+/** 'removed': taken down by staff as invalid; hidden from everyone but its reporters. */
 export type StatusCode = 'received' | 'verified' | 'in_progress' | 'resolved' | 'removed';
 
 export const categoryLabels: Record<CategoryCode, string> = {
@@ -22,82 +22,78 @@ export const statusLabels: Record<StatusCode, string> = {
 };
 
 /**
- * A reports/{id} document. Residents write the first block from the mobile app
- * (apps/mobile/src/data/reports-store.tsx); staff write the rest from this dashboard.
+ * A report as GET /api/staff/reports sends it, less the fields the dashboard doesn't use, and with
+ * its times as dates. Residents write the first block; staff and the API the rest.
  */
 export interface ReportDoc {
 	id: string;
-	reporterId: string;
 	title: string;
 	category: CategoryCode;
 	street: string;
 	area: string;
-	reportCount: number;
-	status: StatusCode;
-	reportedOn: string;
-	receivedAt: string;
 	danger: boolean;
 	description: string;
-	map: { x: number; y: number };
-	/** GPS position from the mobile app (FR-04); missing on reports from before GPS. */
-	location?: { latitude: number; longitude: number };
-	accuracy?: number;
-	/** 240 px JPEG data URI of the reporter's first photo, set by the mobile app. */
-	thumbnail?: string;
+	latitude: number;
+	longitude: number;
+	/** GPS accuracy in metres; 0 when the resident pinned the spot on the map (FR-04). */
+	accuracy: number;
 	createdAt: Date;
 
-	// Staff fields. The *On/*At strings are what the mobile app shows as-is.
-	statusNote?: string;
-	assignedTo?: string;
-	verifiedAt?: string;
-	/** When the report was first verified, for the time-to-verify KPI. */
-	verifiedAtTs?: Date;
-	resolvedOn?: string;
+	status: StatusCode;
+	statusNote: string | null;
+	/** When this report itself was first verified, for the time-to-verify KPI. */
+	verifiedAt: Date | null;
 	/** When staff marked it resolved, for the time-to-resolve KPI. */
-	resolvedAtTs?: Date;
-	awaitingConfirmation?: boolean;
-	/** Status and note from before staff removed it; put back on restore. */
-	preRemoval?: { status: StatusCode; statusNote: string | null };
-	removedBy?: string;
+	resolvedAt: Date | null;
 	/** 1–5, set by staff on the issue page. */
-	severity?: number;
+	severity: number | null;
+	/** Everyone behind the report; on a group's lead, that includes the merged reports. */
+	reportCount: number;
 	/** The group (report id) this report was merged into by duplicate review. */
-	mergedInto?: string;
-	mergeScore?: string;
-	mergedBy?: string;
-	/** The report's own fields before the merge copied the group's over them; restored on unmerge. */
-	preMerge?: {
-		status: StatusCode;
-		statusNote: string | null;
-		verifiedAt: string | null;
-		assignedTo: string | null;
-	};
-	/** Groups staff said this report is not a duplicate of. */
-	notDuplicateOf?: string[];
+	mergedInto: string | null;
+	mergeScore: number | null;
+	mergedByName: string | null;
 	/** A fixed group this report was flagged as a recurrence of. */
-	recurrenceOf?: string;
-	/** Photo similarity (0–1) to each nearby group, keyed by group id, from on_report_created. */
-	imageScores?: Record<string, number>;
+	recurrenceOf: string | null;
+	/** Groups staff said this report is not a duplicate of. Only on reports still in review. */
+	notDuplicateOf: string[];
+	/** Photo similarity (0–1) to each group it was compared with, by group id. Also only on those. */
+	imageScores: Record<string, number>;
 	/** "Is it still there?" answers from residents (FR-11), counted on the group's lead. */
-	confirmStillThere?: number;
-	confirmFixed?: number;
+	confirmStillThere: number;
+	confirmFixed: number;
 	/** confirmFixed when staff last reviewed the "Looks fixed" answers; newer ones flag it. */
-	fixReviewedCount?: number;
-	/** How on_report_created's photo check went; 'checked' once staff looked at it by eye. */
-	imageAnalysis?: ImageAnalysis;
+	fixReviewedCount: number;
+	/** How the photo check went; 'checked' once staff looked at it by eye, null without a photo. */
+	analysisStatus: 'pending' | 'done' | 'failed' | 'checked' | null;
+	analysisError: string | null;
+	analysisUpdatedAt: Date | null;
 }
 
-/** Metres covered by the full width/height of the mobile app's neighbourhood map. */
-const MAP_SPAN_METRES = 3000;
+type DateField = 'createdAt' | 'verifiedAt' | 'resolvedAt' | 'analysisUpdatedAt';
+/** The same in JSON, where times are text like "2026-11-27T01:43:00.000Z". */
+export type ReportJson = {
+	[Field in keyof ReportDoc]: Field extends DateField
+		? string | Extract<ReportDoc[Field], null>
+		: ReportDoc[Field];
+};
 
-export function mapDistance(a: { x: number; y: number }, b: { x: number; y: number }) {
-	return Math.hypot(a.x - b.x, a.y - b.y) * MAP_SPAN_METRES;
+const toDate = (value: string | null) => (value === null ? null : new Date(value));
+
+export function toReportDoc(json: ReportJson): ReportDoc {
+	return {
+		...json,
+		createdAt: toDate(json.createdAt)!,
+		verifiedAt: toDate(json.verifiedAt),
+		resolvedAt: toDate(json.resolvedAt),
+		analysisUpdatedAt: toDate(json.analysisUpdatedAt)
+	};
 }
 
-type LatLng = { latitude: number; longitude: number };
+export type LatLng = { latitude: number; longitude: number };
 
-/** Metres between two GPS points (haversine), same as the app and functions/scoring.py. */
-function gpsDistance(a: LatLng, b: LatLng) {
+/** Metres between two reports (haversine), same as the app and the API. */
+export function reportDistance(a: LatLng, b: LatLng) {
 	const rad = Math.PI / 180;
 	const h =
 		Math.sin(((b.latitude - a.latitude) * rad) / 2) ** 2 +
@@ -107,27 +103,9 @@ function gpsDistance(a: LatLng, b: LatLng) {
 	return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
 }
 
-/** Metres between two reports: GPS when both have it, else their positions on the map drawing. */
-export function reportDistance(
-	a: { map: { x: number; y: number }; location?: LatLng },
-	b: { map: { x: number; y: number }; location?: LatLng }
-) {
-	return a.location && b.location ? gpsDistance(a.location, b.location) : mapDistance(a.map, b.map);
-}
-
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
-export interface ImageAnalysis {
-	status: 'pending' | 'done' | 'failed' | 'checked';
-	error?: string;
-	updatedAt?: Date;
-	checkedBy?: string;
-}
-
-/**
- * A check still 'pending' after this long timed out (the function's timeout is 120 s).
- * Must match ANALYSIS_TIMEOUT_SEC in functions/main.py.
- */
+/** A check still 'pending' after this long timed out. Must match apps/api/src/domain.ts. */
 export const ANALYSIS_TIMEOUT_MS = 5 * 60 * 1000;
 
 /**
@@ -135,13 +113,11 @@ export const ANALYSIS_TIMEOUT_MS = 5 * 60 * 1000;
  * or timed out; duplicate suggestions for it then rest on distance and time alone.
  */
 export function manualCheckReason(d: ReportDoc, now = Date.now()): string | null {
-	const analysis = d.imageAnalysis;
-	if (!analysis) return null;
-	if (analysis.status === 'failed') return analysis.error || 'Photo analysis failed';
+	if (d.analysisStatus === 'failed') return d.analysisError || 'Photo analysis failed';
 	if (
-		analysis.status === 'pending' &&
-		analysis.updatedAt &&
-		now - analysis.updatedAt.getTime() > ANALYSIS_TIMEOUT_MS
+		d.analysisStatus === 'pending' &&
+		d.analysisUpdatedAt &&
+		now - d.analysisUpdatedAt.getTime() > ANALYSIS_TIMEOUT_MS
 	) {
 		return 'Photo analysis timed out';
 	}
@@ -162,87 +138,66 @@ export function formatDayTime(date: Date) {
 	return `${formatDay(date)}, ${hours % 12 || 12}:${minutes} ${hours < 12 ? 'AM' : 'PM'}`;
 }
 
-export const reportRef = (id: string) => doc(db, 'reports', id);
+/**
+ * What staff are told instead of a change being saved, while the actions that change reports,
+ * review duplicates and save settings still have to be connected to the API.
+ */
+export const NOT_SAVED =
+	'Not saved. The dashboard can’t make changes until its move to the new server is finished.';
 
-/** duplicateSuggestions/{reportId}_{groupId}: the staff decision on one suggested match. */
-export const suggestionRef = (reportId: string, groupId: string) =>
-	doc(db, 'duplicateSuggestions', `${reportId}_${groupId}`);
-
-const toDate = (value: unknown): Date | undefined =>
-	(value as Timestamp | undefined)?.toDate?.() ?? undefined;
-
-function toReportDoc(id: string, data: DocumentData): ReportDoc {
-	return {
-		...(data as Omit<
-			ReportDoc,
-			'id' | 'createdAt' | 'verifiedAtTs' | 'resolvedAtTs' | 'imageAnalysis'
-		>),
-		id,
-		reportCount: data.reportCount ?? 1,
-		map: data.map ?? { x: 0.5, y: 0.5 },
-		location:
-			typeof data.location?.latitude === 'number' && typeof data.location?.longitude === 'number'
-				? {
-						latitude: data.location.latitude,
-						longitude: data.location.longitude
-					}
-				: undefined,
-		createdAt: toDate(data.createdAt) ?? new Date(),
-		verifiedAtTs: toDate(data.verifiedAtTs),
-		resolvedAtTs: toDate(data.resolvedAtTs),
-		imageAnalysis: data.imageAnalysis
-			? {
-					...(data.imageAnalysis as Omit<ImageAnalysis, 'updatedAt'>),
-					updatedAt: toDate(data.imageAnalysis.updatedAt)
-				}
-			: undefined
-	};
-}
-
-/** Live copy of every report, shared by the queue and duplicate review. */
+/** Copy of every report, kept up to date and shared by the queue and duplicate review. */
 class ReportsState {
-	docs = $state<ReportDoc[]>([]);
+	/** Replaced as a whole, and only when something changed. */
+	docs = $state.raw<ReportDoc[]>([]);
 	loaded = $state(false);
+	/** Set while the last refresh failed; `docs` are then what was loaded before that. */
 	error = $state<string | null>(null);
 	/** Ticks every minute, so time-based flags (a timed-out photo check) update on their own. */
 	now = $state(Date.now());
 
-	/** Starts listening; returns a function that stops. Call once signed in as staff. */
+	/** Starts polling; returns a function that stops. Call once signed in as staff. */
 	start() {
 		const tick = setInterval(() => (this.now = Date.now()), 60_000);
-		// shortcut: loads every report ever filed (thumbnails up to 60 KB each) on every tab; once
-		// opening the dashboard gets slow, listen to open reports plus the last 90 days and load
-		// older ones only on the All reports page.
-		const unsubscribe = onSnapshot(
-			collection(db, 'reports'),
-			(snap) => {
-				this.docs = snap.docs.map((d) =>
-					toReportDoc(d.id, d.data({ serverTimestamps: 'estimate' }))
-				);
-				this.loaded = true;
+		let last = '';
+		let loadedAt = '';
+		const stopPolling = poll(
+			// shortcut: loads every report ever filed; see the same note on the API's route.
+			(signal) => staff.request<{ reports: ReportJson[] }>('/api/staff/reports', { signal }),
+			(data) => {
+				loadedAt = formatDayTime(new Date());
 				this.error = null;
+				// Most of the time nothing changed. Then leave the pages alone.
+				const text = JSON.stringify(data.reports);
+				if (this.loaded && text === last) return;
+				last = text;
+				this.docs = data.reports.map(toReportDoc);
+				this.loaded = true;
 			},
 			(error) => {
 				console.warn('[reports] Could not load reports:', error);
-				this.error = 'Couldn’t load reports. Check your connection and staff access.';
+				const why = error instanceof ApiError ? ` ${error.message}` : '';
+				this.error = this.loaded
+					? `Couldn’t refresh the reports, so these are from ${loadedAt}.${why}`
+					: `Couldn’t load reports.${why}`;
 			}
 		);
 		return () => {
 			clearInterval(tick);
-			unsubscribe();
+			stopPolling();
 		};
 	}
 
 	stop() {
 		this.docs = [];
 		this.loaded = false;
+		this.error = null;
 	}
 
 	byId(id: string) {
 		return this.docs.find((d) => d.id === id);
 	}
 
-	/** Merged reports by group id, oldest first. Built once per snapshot, not once per group. */
+	/** Merged reports by group id, oldest first. Built once per change, not once per group. */
 	#children = $derived.by(() => {
 		// Rebuilt by the $derived on every change and never mutated after, so it needn't be reactive.
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity

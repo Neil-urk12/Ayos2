@@ -14,8 +14,8 @@ export default defineConfig({
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
 
-			// Static single-page build for Firebase Hosting (see firebase.json). The app has
-			// ssr = false, so every route is served index.html and renders in the browser.
+			// Static single-page build. The app has ssr = false, so every route is served
+			// index.html and renders in the browser.
 			adapter: adapter({ fallback: 'index.html' })
 		})
 	]

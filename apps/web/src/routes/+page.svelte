@@ -11,8 +11,6 @@
 		statusFilterOptions
 	} from '#lib/state/queue.svelte.ts';
 
-	const unpinned = $derived(queue.filteredItems.filter((i) => !i.location).length);
-
 	/** Descriptions can run long; the row shows the start, the tooltip the rest. */
 	function shorten(text: string, max = 90): string {
 		const flat = text.replace(/\s+/g, ' ');
@@ -168,12 +166,6 @@
 				<span class="legend-item"><span class="dot" style="background: {t.color};"></span>{t.tier}</span>
 			{/each}
 		</div>
-		{#if unpinned > 0}
-			<p class="cluster-note">
-				{unpinned}
-				{unpinned === 1 ? "group has no GPS and isn't" : "groups have no GPS and aren't"} on the map.
-			</p>
-		{/if}
 		<div class="dup-row">
 			<span>
 				{#if duplicates.totalCount > 0}
@@ -334,12 +326,6 @@
 		width: 9px;
 		height: 9px;
 		border-radius: 999px;
-	}
-
-	.cluster-note {
-		margin: 8px 0 0;
-		font-size: 0.72rem;
-		color: #94a3b8;
 	}
 
 	.dup-row {

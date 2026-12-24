@@ -1,6 +1,8 @@
 // What the state code needs from the browser and the API, for the tests, which run in Node.
 import { vi } from 'vitest';
 
+import type { ReportJson } from '#lib/state/reports.svelte.ts';
+
 /** A tab that tests can hide and show, and whose connection can come back. */
 export function fakeTab() {
 	const document = Object.assign(new EventTarget(), { hidden: false });
@@ -47,3 +49,45 @@ export function fakeApi(answers: Record<string, Answer>) {
 		count: (route: string) => calls.filter((call) => call.route === route).length
 	};
 }
+
+export const account = (role: string) => ({
+	id: 'u1',
+	name: 'Ana Cruz',
+	email: 'ana@lgu.gov.ph',
+	lgu: 'Cebu City',
+	role
+});
+
+/** A report as the API sends it. */
+export const reportJson = (id: string, extra: Partial<ReportJson> = {}): ReportJson => ({
+	id,
+	title: 'Deep pothole',
+	category: 'road',
+	street: 'Rizal St',
+	area: 'Poblacion',
+	danger: false,
+	description: '',
+	latitude: 10.3157,
+	longitude: 123.8854,
+	accuracy: 5,
+	createdAt: '2026-11-27T01:00:00.000Z',
+	status: 'received',
+	statusNote: null,
+	verifiedAt: null,
+	resolvedAt: null,
+	severity: null,
+	reportCount: 1,
+	mergedInto: null,
+	mergeScore: null,
+	mergedByName: null,
+	recurrenceOf: null,
+	notDuplicateOf: [],
+	imageScores: {},
+	confirmStillThere: 0,
+	confirmFixed: 0,
+	fixReviewedCount: 0,
+	analysisStatus: null,
+	analysisError: null,
+	analysisUpdatedAt: null,
+	...extra
+});

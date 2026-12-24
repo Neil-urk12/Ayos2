@@ -75,8 +75,8 @@
 				<p>Enter your engineering reviewer credentials to continue.</p>
 			</div>
 
-			{#if errorMessage}
-				<div class="error-banner" role="alert">{errorMessage}</div>
+			{#if errorMessage || staff.notice}
+				<div class="error-banner" role="alert">{errorMessage ?? staff.notice}</div>
 			{/if}
 
 			<form onsubmit={handleSubmit} class="form-stack" novalidate>

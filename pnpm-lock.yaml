@@ -330,9 +330,6 @@ importers:
 
   apps/web:
     dependencies:
-      firebase:
-        specifier: ^13.4.0
-        version: 13.4.0(@react-native-async-storage/async-storage@2.2.0(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)
       leaflet:
         specifier: 1.9.4
         version: 1.9.4

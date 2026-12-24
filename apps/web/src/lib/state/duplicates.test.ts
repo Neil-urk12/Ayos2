@@ -1,43 +1,31 @@
-// findSuggestions' time window, without the emulators: `pnpm --filter web test duplicates`.
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { findSuggestions } from './duplicates.svelte.ts';
-import { DAY_MS, type ReportDoc } from './reports.svelte.ts';
+import { reportJson } from '#lib/testing/browser.ts';
+import { duplicates, findSuggestions } from './duplicates.svelte.ts';
+import { DAY_MS, NOT_SAVED, reports, toReportDoc, type ReportDoc } from './reports.svelte.ts';
 import { DEFAULT_SETTINGS, settings } from './settings.svelte.ts';
 
-vi.mock('#lib/firebase.ts', () => ({ app: {}, auth: {}, db: {} }));
+vi.mock('$app/env/public', () => ({ PUBLIC_API_URL: '' }));
 
 const NOW = Date.UTC(2026, 10, 27);
 
-function report(id: string, ageMs: number, extra: Partial<ReportDoc> = {}): ReportDoc {
-	return {
-		id,
-		reporterId: 'resident',
-		title: 'Deep pothole',
-		category: 'road',
-		street: 'Rizal St',
-		area: 'Poblacion',
-		reportCount: 1,
-		status: 'received',
-		reportedOn: 'Nov 1',
-		receivedAt: 'Nov 1, 9:00 AM',
-		danger: false,
-		description: '',
-		map: { x: 0.5, y: 0.5 },
-		createdAt: new Date(NOW - ageMs),
-		...extra
-	} as ReportDoc;
-}
+const report = (id: string, ageMs: number, extra: Partial<ReportDoc> = {}): ReportDoc => ({
+	...toReportDoc(reportJson(id)),
+	createdAt: new Date(NOW - ageMs),
+	...extra
+});
 
 const ids = (docs: ReportDoc[]) => findSuggestions(docs, new Set()).map((s) => s.id);
 
-beforeAll(() => {
-	// Any pair inside the radius and window is suggested, so only the window decides.
+const useSettings = (duplicates: Partial<typeof DEFAULT_SETTINGS.duplicates>) => {
 	settings.current = {
 		...DEFAULT_SETTINGS,
-		duplicates: { ...DEFAULT_SETTINGS.duplicates, windowDays: 30, threshold: 0 }
+		duplicates: { ...DEFAULT_SETTINGS.duplicates, ...duplicates },
+		updatedAt: null
 	};
-});
+};
+// Any pair inside the radius and window is suggested, unless a test sets the threshold.
+beforeEach(() => useSettings({ windowDays: 30, threshold: 0 }));
 
 describe('findSuggestions time window', () => {
 	it('keeps a group whose gap rounds down to windowDays, drops one past it', () => {
@@ -63,4 +51,114 @@ describe('findSuggestions time window', () => {
 		// MID (another category) has nothing to match; a second road report lists after NEW.
 		expect(ids([...docs, report('NEWEST', -DAY_MS)])).toEqual(['NEW->OLD', 'NEWEST->NEW']);
 	});
+});
+
+describe('findSuggestions scores', () => {
+	const best = (...docs: ReportDoc[]) => findSuggestions(docs, new Set())[0];
+	const older = (id: string, extra: Partial<ReportDoc> = {}) =>
+		report(id, DAY_MS, { status: 'resolved', ...extra });
+
+	it('uses the photo score of the pair when there is one', () => {
+		const near = older('A');
+		const alike = older('B', { latitude: 10.3158 }); // 11 m away
+		expect(best(report('R', 0), near, alike).existingGroup.code).toBe('A');
+		const compared = report('R', 0, { imageScores: { A: 0.1, B: 0.9 } });
+		expect(best(compared, near, alike)).toMatchObject({
+			existingGroup: { code: 'B' },
+			metrics: { imageSimilarity: 0.9, distanceMeters: 11 }
+		});
+	});
+
+	it('never scores above 1, which the API refuses', () => {
+		const twin = report('G', 0, { status: 'resolved' });
+		// Added up, these make 1.0000000000000002.
+		useSettings({ distanceWeight: 0.7, timeWeight: 0.3, imageWeight: 0.1, threshold: 0 });
+		const compared = report('R', 0, { imageScores: { G: 1.0000001 } });
+		expect(best(compared, twin).metrics.combinedScore).toBe(1);
+		useSettings({ distanceWeight: 0.7, timeWeight: 0.3000001, threshold: 0 });
+		expect(best(report('R', 0), twin).metrics.combinedScore).toBe(1);
+	});
+
+	it('leaves out groups staff said it isn’t a duplicate of, and reports already dealt with', () => {
+		expect(best(report('R', 0, { notDuplicateOf: ['G'] }), older('G'))).toBeUndefined();
+		expect(best(report('R', 0, { recurrenceOf: 'G' }), older('G'))).toBeUndefined();
+		expect(best(report('R', 0, { mergedInto: 'G' }), older('G'))).toBeUndefined();
+		expect(best(report('R', 0), older('G', { status: 'removed' }))).toBeUndefined();
+	});
+
+	it('draws the group where it is: north is up, east is right', () => {
+		// 15 m, half the radius, is 10% of the drawing.
+		const dot = (from: number, latitude: number, longitude: number) => {
+			const r = report('R', 0, { latitude: from, longitude: 0 });
+			return best(r, older('G', { latitude, longitude })).schematicCoords.groupDot;
+		};
+		expect(dot(10, 10 + 15 / 111_195, 0)).toEqual({ x: '50%', y: '41%' });
+		// At 60° north, a degree of longitude is half as long as at the equator.
+		expect(dot(60, 60, 30 / 111_195)).toEqual({ x: '60%', y: '51%' });
+	});
+
+	it('shows when, how exactly and by whom it was reported', () => {
+		const morning = new Date(2026, 10, 27, 9, 43);
+		const r = report('R', 0, { createdAt: morning, accuracy: 4.6, danger: true });
+		const g = older('G', { createdAt: new Date(2026, 10, 26, 8, 0) });
+		expect(best(r, g).newReport).toMatchObject({
+			reportedAt: 'Nov 27, 9:43 AM',
+			gpsAccuracy: 'GPS accuracy ±5 m',
+			note: 'Resident marked: danger to people'
+		});
+		expect(best(r, g).existingGroup.firstReported).toBe('Nov 26');
+		expect(best({ ...r, accuracy: 0 }, g).newReport.gpsAccuracy).toBe(
+			'Location pinned on the map by the resident'
+		);
+	});
+});
+
+describe('going through the suggestions', () => {
+	const group = report('G', 10 * DAY_MS, { status: 'resolved' });
+	const show = () => duplicates.show(duplicates.currentIndex);
+	/** What the page shows, "report number of total". */
+	const shown = () => {
+		show();
+		const { current, displayNumber, totalCount } = duplicates;
+		return `${current?.newReport.code} ${displayNumber} of ${totalCount}`;
+	};
+
+	beforeEach(() => {
+		duplicates.skipped.clear();
+		duplicates.show(0);
+		reports.docs = [3, 2, 1].map((age) => report(`R${age}`, age * DAY_MS)).concat(group);
+		duplicates.show(0);
+	});
+
+	it('stays on the same report when the list changes around it', () => {
+		expect(shown()).toBe('R3 1 of 3');
+		duplicates.previous();
+		duplicates.previous();
+		expect(shown()).toBe('R2 2 of 3');
+		// A colleague merged the first one.
+		reports.docs = reports.docs.filter((d) => d.id !== 'R3');
+		expect(shown()).toBe('R2 1 of 2');
+	});
+
+	it('goes on with the next one when it’s skipped or dealt with, and back to the first', async () => {
+		duplicates.previous();
+		duplicates.previous();
+		// Leaves no group to suggest R2 for.
+		reports.docs = reports.docs.map((d) => (d.id === 'R2' ? { ...d, recurrenceOf: 'G' } : d));
+		expect(shown()).toBe('R1 2 of 2');
+		reports.docs = reports.docs.map((d) => (d.id === 'R1' ? { ...d, recurrenceOf: 'G' } : d));
+		expect(shown()).toBe('R3 1 of 1');
+		await duplicates.resolve('skipped');
+		expect(duplicates.lastActionMessage).toBe('Skipped R3 for now.');
+		expect(shown()).toBe('undefined 0 of 0');
+	});
+
+	it.each(['merged', 'rejected', 'recurrence'] as const)(
+		'says that “%s” wasn’t saved, and keeps the suggestion',
+		async (decision) => {
+			await duplicates.resolve(decision);
+			expect(duplicates.lastActionMessage).toBe(NOT_SAVED);
+			expect(shown()).toBe('R3 1 of 3');
+		}
+	);
 });

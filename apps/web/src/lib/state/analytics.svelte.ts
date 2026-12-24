@@ -50,10 +50,9 @@ const WINDOW_DAYS: Record<TimeWindow, number> = { '7d': 7, '30d': 30, '90d': 90 
 const BUCKET_DAYS: Record<TimeWindow, number> = { '7d': 1, '30d': 6, '90d': 15 };
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** Staff have checked it: any status past 'received'. */
-const isVerified = (d: ReportDoc) => d.status !== 'received' || d.verifiedAtTs !== undefined;
+const isVerified = (d: ReportDoc) => d.status !== 'received' || d.verifiedAt !== null;
 
 /** The issue group a report belongs to (its lead report id). */
 const groupId = (d: ReportDoc) => d.mergedInto ?? d.id;
@@ -69,21 +68,6 @@ const pct = (part: number, whole: number) => (whole === 0 ? 0 : Math.round((part
 
 const average = (values: number[]) =>
 	values.length === 0 ? 0 : Math.round(values.reduce((s, v) => s + v, 0) / values.length);
-
-/**
- * When a report was resolved: resolvedAtTs, or for reports resolved before that field
- * existed, the "Nov 15" resolvedOn text read as the first such date after creation.
- */
-function resolvedAt(d: ReportDoc): Date | undefined {
-	if (d.resolvedAtTs) return d.resolvedAtTs;
-	const match = d.resolvedOn?.match(/^([A-Z][a-z]{2}) (\d{1,2})$/);
-	if (!match) return undefined;
-	const month = months.indexOf(match[1]);
-	if (month < 0) return undefined;
-	const at = (year: number) => new Date(year, month, Number(match[2]), 23, 59);
-	const year = d.createdAt.getFullYear();
-	return at(year) < d.createdAt ? at(year + 1) : at(year);
-}
 
 function compute(window: TimeWindow, allDocs: ReportDoc[], now: number): WindowDataset {
 	// Removed reports were invalid, so they don't count toward any figure.
@@ -106,8 +90,8 @@ function compute(window: TimeWindow, allDocs: ReportDoc[], now: number): WindowD
 
 	const verifyHours = median(
 		inWindow
-			.filter((d) => d.verifiedAtTs)
-			.map((d) => (d.verifiedAtTs!.getTime() - d.createdAt.getTime()) / 3_600_000)
+			.filter((d) => d.verifiedAt)
+			.map((d) => (d.verifiedAt!.getTime() - d.createdAt.getTime()) / 3_600_000)
 	);
 
 	// Resolve time per issue group: its first report to the lead's resolution, for groups
@@ -123,7 +107,7 @@ function compute(window: TimeWindow, allDocs: ReportDoc[], now: number): WindowD
 		docs
 			.filter((d) => !d.mergedInto && d.status === 'resolved')
 			.flatMap((lead) => {
-				const at = resolvedAt(lead);
+				const at = lead.resolvedAt;
 				if (!at || at.getTime() < since) return [];
 				const first = firstMsByGroup[lead.id] ?? lead.createdAt.getTime();
 				return [Math.max(0, (at.getTime() - first) / DAY_MS)];
@@ -151,7 +135,7 @@ function compute(window: TimeWindow, allDocs: ReportDoc[], now: number): WindowD
 	const threshold = settings.current.criticalThreshold;
 	const byBarangay: Record<string, ReportDoc[]> = {};
 	for (const d of inWindow) {
-		const key = d.area?.trim() || 'Unspecified';
+		const key = d.area.trim() || 'Unspecified';
 		(byBarangay[key] ??= []).push(d);
 	}
 	const barangays = Object.entries(byBarangay)
@@ -202,13 +186,10 @@ function compute(window: TimeWindow, allDocs: ReportDoc[], now: number): WindowD
 	};
 }
 
-/** Analytics computed live from the Firestore reports listener in reports.svelte.ts. */
+/** Analytics computed from the reports in reports.svelte.ts, whenever they change. */
 class AnalyticsState {
 	window = $state<TimeWindow>('30d');
 	selectedCategory = $state<string>('ALL');
-
-	loaded = $derived(reports.loaded);
-	error = $derived(reports.error);
 
 	data = $derived(compute(this.window, reports.docs, Date.now()));
 

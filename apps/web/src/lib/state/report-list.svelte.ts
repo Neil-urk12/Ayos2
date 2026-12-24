@@ -35,7 +35,7 @@ export interface CitizenReport {
 	notes: string;
 }
 
-/** One row per report doc. Group codes are lead report ids, as in the priority queue. */
+/** One row per report. Group codes are lead report ids, as in the priority queue. */
 function toCitizenReport(d: ReportDoc, leads: Set<string>, now: number): CitizenReport {
 	return {
 		id: d.id,
@@ -47,16 +47,11 @@ function toCitizenReport(d: ReportDoc, leads: Set<string>, now: number): Citizen
 		submittedAt: formatDayTime(d.createdAt),
 		ageDays: Math.max(0, Math.floor((now - d.createdAt.getTime()) / DAY_MS)),
 		// accuracy 0: the resident pinned the spot on the map instead of using GPS (FR-04).
-		gpsAccuracy:
-			d.accuracy === undefined
-				? '—'
-				: d.accuracy === 0
-					? 'Pinned on map'
-					: `±${Math.round(d.accuracy)} m`,
+		gpsAccuracy: d.accuracy === 0 ? 'Pinned on map' : `±${Math.round(d.accuracy)} m`,
 		residentFlag: d.danger ? 'Danger to people' : undefined,
 		manualCheck: manualCheckReason(d, now),
 		groupCode: d.mergedInto ?? (leads.has(d.id) ? d.id : null),
-		matchScore: d.mergedInto ? (d.mergeScore ?? '—') : 'First report',
+		matchScore: d.mergedInto ? (d.mergeScore?.toFixed(2) ?? '—') : 'First report',
 		status:
 			d.status === 'removed'
 				? 'Removed'
@@ -88,7 +83,7 @@ export function downloadCsv(filename: string, headers: string[], rows: (string |
 }
 
 class ReportListState {
-	/** Every report from the live Firestore store, newest first. */
+	/** Every report, newest first. */
 	items = $derived.by(() => {
 		const now = reports.now;
 		const leads = new Set(reports.docs.flatMap((d) => (d.mergedInto ? [d.mergedInto] : [])));
