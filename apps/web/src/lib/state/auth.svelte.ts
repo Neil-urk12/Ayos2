@@ -122,16 +122,22 @@ class StaffAuth {
 	/**
 	 * Calls the API as the signed-in staff member. If it answers that the session ended, or that
 	 * they aren't staff any more, they go back to the sign-in page, which says why.
+	 *
+	 * Changes say who that is, so the API can refuse them if someone else signed in from another tab
+	 * and watch() hasn't noticed yet. Reads don't: the browser would have to ask the API's permission
+	 * for the header before each of them.
 	 */
-	async request<T>(path: string, options?: ApiOptions): Promise<T> {
+	async request<T>(path: string, options: ApiOptions = {}): Promise<T> {
 		const session = this.#session;
+		const isChange = (options.method ?? 'GET') !== 'GET';
+		const headers = isChange ? { 'x-expected-user': this.user?.id ?? '' } : undefined;
 		try {
-			return await api<T>(path, options);
+			return await api<T>(path, { ...options, headers });
 		} catch (error) {
 			if (error instanceof ApiError && session === this.#session) {
 				if (error.status === 401) this.#leave(SESSION_ENDED);
-				else if (error.code === 'FORBIDDEN') {
-					// Their role changed, or it takes an admin.
+				else if (error.code === 'FORBIDDEN' || error.code === 'OTHER_USER') {
+					// Their role changed, or it takes an admin, or someone else is signed in now.
 					const account = await api<Account>('/api/me').catch(() => null);
 					if (account && session === this.#session) await this.#enter(account);
 				}
