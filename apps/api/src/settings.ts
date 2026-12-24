@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /**
  * Priority weights and duplicate thresholds, until an admin changes them. Placeholders until
  * agreed with the LGU. Same values as DEFAULT_SETTINGS in apps/web/src/lib/state/settings.svelte.ts.
@@ -20,5 +22,18 @@ export const DEFAULT_PRIORITY_SETTINGS = {
     imageWeight: 0.4,
   },
 };
+
+/** What the photo check needs, with the default for anything missing or invalid. */
+export function duplicateLimits(saved: unknown) {
+  const { radiusMeters, windowDays } = DEFAULT_PRIORITY_SETTINGS.duplicates;
+  const limits = z.object({
+    radiusMeters: z.number().catch(radiusMeters),
+    windowDays: z.number().catch(windowDays),
+  });
+  return z
+    .object({ duplicates: limits })
+    .catch({ duplicates: { radiusMeters, windowDays } })
+    .parse(saved).duplicates;
+}
 
 export type PrioritySettings = typeof DEFAULT_PRIORITY_SETTINGS;
