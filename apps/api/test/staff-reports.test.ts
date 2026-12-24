@@ -145,6 +145,7 @@ test('verifying is timed once, and not for reports merged into a verified group'
 test('resolving asks reporters to confirm, and going back takes that away', async () => {
   const { act, row, change } = await setup();
   await change(LEAD, { confirmFixed: 3 });
+  await change(CHILD, { confirmFixed: 2 });
   await act(`${LEAD}/status`, { status: 'resolved' });
   for (const id of [LEAD, CHILD]) {
     expect(await row(id)).toMatchObject({
@@ -155,6 +156,8 @@ test('resolving asks reporters to confirm, and going back takes that away', asyn
     });
   }
   expect((await row(LEAD)).fixReviewedCount).toBe(3);
+  // Staff never saw the merged report's own answers.
+  expect((await row(CHILD)).fixReviewedCount).toBe(0);
 
   await act(`${LEAD}/status`, { status: 'in_progress' });
   expect(await row(CHILD)).toMatchObject({ awaitingConfirmation: false, resolvedAt: null });
@@ -212,8 +215,17 @@ test('setting a status on a removed group also puts the notes back', async () =>
 
 test('restoring leaves reports that weren’t removed alone', async () => {
   const { act, row } = await setup();
-  await act(`${LEAD}/restore`);
-  expect(await row(LEAD)).toMatchObject({ status: 'received', statusNote: 'We’ll look at it' });
+  const before = await row(LEAD);
+  expect((await act(`${LEAD}/restore`)).status).toBe(200);
+  expect(await row(LEAD)).toEqual(before);
+});
+
+test('a removed report with no saved status is restored as received', async () => {
+  const { act, row, change } = await setup();
+  await act(`${LEAD}/remove`, { reason: 'Spam' });
+  await change(CHILD, { preRemoval: null });
+  expect((await act(`${LEAD}/restore`)).status).toBe(200);
+  expect(await row(CHILD)).toMatchObject({ status: 'received', statusNote: null });
 });
 
 test('keeping an issue open reviews only the “Looks fixed” answers staff saw', async () => {
@@ -222,5 +234,8 @@ test('keeping an issue open reviews only the “Looks fixed” answers staff saw
   await act(`${LEAD}/keep-open`, { seen: 2 });
   expect((await row(LEAD)).fixReviewedCount).toBe(2);
   await act(`${LEAD}/keep-open`, { seen: 99 });
+  expect((await row(LEAD)).fixReviewedCount).toBe(3);
+  // From a page that hasn't caught up.
+  await act(`${LEAD}/keep-open`, { seen: 1 });
   expect((await row(LEAD)).fixReviewedCount).toBe(3);
 });
