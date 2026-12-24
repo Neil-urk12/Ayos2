@@ -6,6 +6,7 @@ import { expect, test, vi } from 'vitest';
 import { embeddings, imageScores, photos, reports, settings, user } from '../src/db/schema.ts';
 import { distanceMeters } from '../src/distance.ts';
 import { embedPhoto, fromBlob, similarity, toBlob, type Ai } from '../src/embedding.ts';
+import { runJobs } from '../src/jobs.ts';
 import { DEFAULT_PRIORITY_SETTINGS, duplicateLimits } from '../src/settings.ts';
 import { fakeAi, jpeg, testApi } from './harness.ts';
 
@@ -277,6 +278,64 @@ test('a photo the AI can’t read is tried again, then marked for staff', async 
     analysisStatus: 'failed',
     analysisError: 'Couldn’t analyse the photo',
   });
+});
+
+test('retries leave staff time to hear of it within 5 minutes', async () => {
+  const { db, upload, queue, bucket } = await setup();
+  muteErrors();
+  await upload();
+  const delays: number[] = [];
+  for (const attempts of [1, 2, 3]) {
+    const message = {
+      body: queue.sent[0],
+      attempts,
+      ack: () => {},
+      retry: (options: { delaySeconds: number }) => void delays.push(options.delaySeconds),
+    };
+    await runJobs([message], { db, files: bucket.files, ai: failingAi });
+  }
+  expect(delays).toEqual([10, 20, 40]);
+});
+
+test('a check is tried again if giving up on it can’t be saved', async () => {
+  const { db, upload, deliver, row } = await setup();
+  muteErrors();
+  await upload();
+  const update = db.update;
+  db.update = () => {
+    throw new Error('The database is down');
+  };
+  expect(await deliver(failingAi, 4)).toBe('retry');
+  db.update = update;
+  expect(await deliver(failingAi, 5)).toBe('done');
+  expect((await row()).analysisStatus).toBe('failed');
+});
+
+test('jobs in a batch run one at a time, and one that fails doesn’t stop the rest', async () => {
+  const { db, bucket } = await setup();
+  muteErrors();
+  let running = 0;
+  const log: string[] = [];
+  const files = {
+    ...bucket.files,
+    async delete(key: string) {
+      running += 1;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      log.push(`${key}: ${running} running`);
+      running -= 1;
+      if (key === 'b.jpg') throw new Error('R2 is down');
+    },
+  };
+  const outcomes: string[] = [];
+  const messages = ['a.jpg', 'b.jpg', 'c.jpg'].map((key) => ({
+    body: { type: 'delete-file' as const, reportId: ID, key },
+    attempts: 1,
+    ack: () => void outcomes.push('done'),
+    retry: () => void outcomes.push('retry'),
+  }));
+  await runJobs(messages, { db, files, ai: failingAi });
+  expect(log).toEqual(['a.jpg: 1 running', 'b.jpg: 1 running', 'c.jpg: 1 running']);
+  expect(outcomes).toEqual(['done', 'retry', 'done']);
 });
 
 test('if comparing fails, the vector is kept and the AI isn’t asked again', async () => {
