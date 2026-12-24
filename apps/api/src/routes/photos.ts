@@ -200,6 +200,8 @@ export const photoRoutes = new Hono<AppEnv>()
       const report = await findReport(tx, reportId, user.id);
       if (photo.userId !== report.reporterId || photo.position !== 0) return [photo.key];
       await clearCheck(tx, reportId);
+      // How alike other reports were to this photo.
+      await tx.delete(imageScores).where(eq(imageScores.groupId, reportId));
       await tx
         .update(reports)
         .set({

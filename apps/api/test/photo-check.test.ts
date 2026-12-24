@@ -164,6 +164,21 @@ test('a newer report that was checked first gets its score too', async () => {
   });
 });
 
+test('a newer report isn’t left with its score for a deleted photo', async () => {
+  const { group, upload, deliver, scores, db, call, cookie } = await setup();
+  await group('AY-LATER234', [1, 0], { createdAt: new Date(NOW.getTime() + DAY) });
+  const { id } = (await (await upload()).json()) as { id: string };
+  await deliver();
+  expect((await scores())[`AY-LATER234->${ID}`]).toBe(1);
+
+  await call('DELETE', `/api/reports/${ID}/photos/${id}`, { cookie });
+  expect(await db.select().from(imageScores)).toEqual([]);
+  // The next photo shows something else.
+  await upload();
+  await deliver(fakeAi(() => [0, 1]));
+  expect((await scores())[`AY-LATER234->${ID}`]).toBe(0);
+});
+
 test('uses the radius and window an admin set', async () => {
   const { db, group, upload, deliver, scores } = await setup();
   const duplicates = { ...DEFAULT_PRIORITY_SETTINGS.duplicates, radiusMeters: 50, windowDays: 1 };
