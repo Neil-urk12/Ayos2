@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { staff } from '#lib/state/auth.svelte.ts';
+	import { authErrorMessage, staff } from '#lib/state/auth.svelte.ts';
 	import { duplicates } from '#lib/state/duplicates.svelte.ts';
 
 	interface NavItem {
@@ -25,12 +25,19 @@
 		{ label: 'Priority weights', href: '/weights' }
 	]);
 
-	function handleLogout() {
+	let logoutError = $state<string | null>(null);
+
+	async function handleLogout() {
 		if (onLogout) {
 			onLogout();
-		} else {
+			return;
+		}
+		logoutError = null;
+		try {
 			// The layout sends signed-out users to /login.
-			staff.signOut();
+			await staff.signOut();
+		} catch (error) {
+			logoutError = `You’re still signed in. ${authErrorMessage(error)}`;
 		}
 	}
 </script>
@@ -92,6 +99,9 @@
 			</svg>
 			<span>Log out</span>
 		</button>
+		{#if logoutError}
+			<p class="logout-error" role="alert">{logoutError}</p>
+		{/if}
 	</div>
 </aside>
 
@@ -216,6 +226,12 @@
 	.logout-btn:hover {
 		background: rgba(239, 68, 68, 0.15);
 		border-color: rgba(248, 113, 113, 0.45);
+		color: #fecaca;
+	}
+
+	.logout-error {
+		margin: 8px 0 0;
+		font-size: 0.72rem;
 		color: #fecaca;
 	}
 </style>

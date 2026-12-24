@@ -1,93 +1,147 @@
-import { FirebaseError } from 'firebase/app';
-import {
-	onAuthStateChanged,
-	signInWithEmailAndPassword,
-	signOut as firebaseSignOut,
-	type User
-} from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
-
-import { auth, db } from '#lib/firebase.ts';
+import { api, ApiError, type ApiOptions } from '#lib/api.ts';
 
 const NOT_STAFF =
 	'This account isn’t set up as LGU staff. Ask an administrator to grant staff access.';
+const SESSION_ENDED = 'Your session has ended. Sign in again.';
+const NO_COOKIE =
+	'Your browser didn’t keep the sign-in. Allow cookies for this site, then try again.';
 
+/** Codes from Better Auth, which the API uses for accounts. */
 const messages: Record<string, string> = {
-	'auth/invalid-email': 'Enter a valid email address.',
-	'auth/missing-password': 'Enter your password.',
-	'auth/invalid-credential': 'Email or password is incorrect.',
-	'auth/wrong-password': 'Email or password is incorrect.',
-	'auth/user-not-found': 'Email or password is incorrect.',
-	'auth/user-disabled': 'This account has been disabled.',
-	'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again.',
-	'auth/network-request-failed': 'No internet connection. Check your connection and try again.'
+	INVALID_EMAIL: 'Enter a valid email address.',
+	INVALID_EMAIL_OR_PASSWORD: 'Email or password is incorrect.'
 };
 
+/** What to tell staff when signing in or out failed. */
 export function authErrorMessage(error: unknown): string {
-	if (error instanceof FirebaseError && messages[error.code]) return messages[error.code];
-	if (error instanceof Error && error.message === NOT_STAFF) return NOT_STAFF;
+	if (error instanceof ApiError) {
+		if (messages[error.code]) return messages[error.code];
+		if (error.status === 429) return 'Too many attempts. Wait a few minutes and try again.';
+		// Nothing was refused: the API couldn't be reached, and the client says why.
+		if (error.status === 0) return error.message;
+	} else if (error instanceof Error && [NOT_STAFF, NO_COOKIE].includes(error.message)) {
+		return error.message;
+	}
 	return 'Something went wrong. Please try again.';
 }
 
-/**
- * Staff: the `staff` custom claim (scripts/set-staff.mjs), or role 'staff' / 'admin' on
- * users/{uid} set in the Firebase console. Admin: role 'admin'. Mirrors isStaff() and
- * isAdmin() in firestore.rules.
- */
-async function accessOf(user: User, forceRefresh = false) {
-	const token = await user.getIdTokenResult(forceRefresh).catch(() => null);
-	const profile = await getDoc(doc(db, 'users', user.uid)).catch(() => null);
-	const role = profile?.exists() ? profile.data().role : undefined;
-	return {
-		staff: token?.claims.staff === true || role === 'staff' || role === 'admin',
-		admin: role === 'admin'
-	};
+/** GET /api/me. The role is changed with `pnpm set-role` in apps/api. */
+interface Account {
+	id: string;
+	name: string;
+	email: string;
+	role: 'resident' | 'staff' | 'admin';
 }
 
-/**
- * Staff session; see accessOf for who counts as staff and admin.
- */
-class StaffAuth {
-	user = $state<User | null>(null);
-	isStaff = $state(false);
-	/** LGU admin: may edit priority weights. */
-	isAdmin = $state(false);
-	/** False until Firebase has restored (or ruled out) a saved session. */
-	ready = $state(false);
+const isStaff = (account: Account) => account.role === 'staff' || account.role === 'admin';
 
-	signedIn = $derived(this.user !== null && this.isStaff);
-	displayName = $derived(this.user?.displayName || this.user?.email || 'Staff');
+/** How long to wait before asking again who is signed in, when the API can't be reached. */
+const RETRY_MS = 5_000;
+
+/** Staff session, kept in a cookie that scripts can't read, so the API is asked who's signed in. */
+class StaffAuth {
+	/** Null while signed out. Never a resident: they're signed out again. */
+	user = $state<Account | null>(null);
+	/** False until the API has said whether there's a saved session. */
+	ready = $state(false);
+	/** Why that is taking long, or null. */
+	waiting = $state<string | null>(null);
+	/** Why the person was sent back to the sign-in page, or null if they chose to sign out. */
+	notice = $state<string | null>(null);
+
+	signedIn = $derived(this.user !== null);
+	/** LGU admin: may edit priority weights. */
+	isAdmin = $derived(this.user?.role === 'admin');
+	displayName = $derived(this.user?.name || this.user?.email || 'Staff');
 
 	#started = false;
+	/** Goes up at every sign-in and sign-out, to tell answers to an earlier session's requests. */
+	#session = 0;
 
 	init() {
 		if (this.#started) return;
 		this.#started = true;
-		onAuthStateChanged(auth, async (next) => {
-			const access = next ? await accessOf(next) : { staff: false, admin: false };
-			// A later auth change (e.g. sign-out) already ran; don't overwrite it with this one.
-			if (auth.currentUser !== next) return;
-			this.user = next;
-			this.isStaff = access.staff;
-			this.isAdmin = access.admin;
-			this.ready = true;
-		});
+		this.#restore();
+	}
+
+	async #restore() {
+		const session = this.#session;
+		try {
+			const account = await api<Account>('/api/me');
+			if (session === this.#session) await this.#enter(account);
+		} catch (error) {
+			// They signed in meanwhile.
+			if (session !== this.#session) return;
+			if (error instanceof ApiError && error.status === 401) this.#leave(null);
+			else {
+				console.warn('[auth] Could not check for a saved session:', error);
+				this.waiting = 'Couldn’t reach the server. Check your connection. Trying again…';
+				setTimeout(() => {
+					if (session === this.#session) this.#restore();
+				}, RETRY_MS);
+			}
+		}
 	}
 
 	async signIn(email: string, password: string) {
-		const { user } = await signInWithEmailAndPassword(auth, email.trim(), password);
-		// Force a refresh so a claim granted after the last sign-in is picked up.
-		const access = await accessOf(user, true);
-		if (!access.staff) {
-			await firebaseSignOut(auth);
-			throw new Error(NOT_STAFF);
-		}
-		this.isStaff = true;
-		this.isAdmin = access.admin;
+		this.notice = null;
+		await api('/api/auth/sign-in/email', {
+			method: 'POST',
+			body: { email: email.trim(), password }
+		});
+		// Asked rather than read from the answer above, to be sure that the browser sends the cookie.
+		const account = await api<Account>('/api/me').catch((error) => {
+			throw error instanceof ApiError && error.status === 401 ? new Error(NO_COOKIE) : error;
+		});
+		await this.#enter(account);
+		if (!isStaff(account)) throw new Error(NOT_STAFF);
 	}
 
-	signOut() {
-		return firebaseSignOut(auth);
+	/** Throws if it didn't work: the cookie is still there then, so they are still signed in. */
+	async signOut() {
+		await api('/api/auth/sign-out', { method: 'POST' });
+		this.#leave(null);
+	}
+
+	/**
+	 * Calls the API as the signed-in staff member. If it answers that the session ended, or that
+	 * they aren't staff any more, they go back to the sign-in page, which says why.
+	 */
+	async request<T>(path: string, options?: ApiOptions): Promise<T> {
+		const session = this.#session;
+		try {
+			return await api<T>(path, options);
+		} catch (error) {
+			if (error instanceof ApiError && session === this.#session) {
+				if (error.status === 401) this.#leave(SESSION_ENDED);
+				else if (error.code === 'FORBIDDEN') {
+					// Their role changed, or it takes an admin.
+					const account = await api<Account>('/api/me').catch(() => null);
+					if (account && session === this.#session) await this.#enter(account);
+				}
+			}
+			throw error;
+		}
+	}
+
+	async #enter(account: Account) {
+		if (isStaff(account)) {
+			if (!this.user) this.#session += 1;
+			this.user = account;
+			this.ready = true;
+			this.waiting = null;
+			return;
+		}
+		this.#leave(NOT_STAFF);
+		await api('/api/auth/sign-out', { method: 'POST' }).catch(() => {});
+	}
+
+	#leave(notice: string | null) {
+		this.#session += 1;
+		this.user = null;
+		this.notice = notice;
+		this.ready = true;
+		this.waiting = null;
 	}
 }
 

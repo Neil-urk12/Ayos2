@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -21,17 +22,22 @@
 		else if (staff.signedIn && onLogin) goto(resolve('/'));
 	});
 
-	// Keep reports live while signed in.
+	// Keep reports up to date while signed in.
 	$effect(() => {
 		if (!staff.signedIn) return;
-		const unsubscribe = reports.start();
-		const unsubscribeSettings = settings.start();
-		return () => {
-			unsubscribe();
-			unsubscribeSettings();
-			reports.stop();
-		};
+		return untrack(() => {
+			const stopReports = reports.start();
+			const stopSettings = settings.start();
+			return () => {
+				stopReports();
+				stopSettings();
+				reports.stop();
+			};
+		});
 	});
+
+	// Before that the pages would say that there's nothing to do, or show scores that then change.
+	const loaded = $derived(reports.loaded && (settings.loaded || settings.error !== null));
 </script>
 
 {#if onLogin}
@@ -43,9 +49,18 @@
 			{#if reports.error}
 				<div class="load-error" role="alert">{reports.error}</div>
 			{/if}
-			{@render children()}
+			{#if settings.error}
+				<div class="load-error" role="alert">{settings.error}</div>
+			{/if}
+			{#if loaded}
+				{@render children()}
+			{:else if !reports.error}
+				<p class="loading" role="status">Loading reports…</p>
+			{/if}
 		</main>
 	</div>
+{:else if staff.waiting}
+	<p class="loading waiting" role="alert">{staff.waiting}</p>
 {/if}
 
 <style>
@@ -73,5 +88,14 @@
 		background: #fef2f2;
 		color: #b91c1c;
 		font-size: 0.82rem;
+	}
+
+	.loading {
+		color: #64748b;
+		font-size: 0.85rem;
+	}
+
+	.waiting {
+		padding: 28px 32px;
 	}
 </style>

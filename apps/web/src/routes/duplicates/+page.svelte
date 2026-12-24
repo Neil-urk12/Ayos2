@@ -4,15 +4,20 @@
 	import { photos } from '#lib/state/photos.svelte.ts';
 
 	const item = $derived(duplicates.current);
+	$effect(() => duplicates.show(duplicates.currentIndex));
 
-	// Strings, so the effect only reruns when the reports shown change, not on every snapshot.
-	const newKey = $derived(item ? item.newReport.code : '');
-	const groupKey = $derived(item ? item.existingGroup.memberIds.join(',') : '');
-	const newIds = $derived(newKey ? [newKey] : []);
-	const groupIds = $derived(groupKey ? groupKey.split(',') : []);
-	$effect(() => photos.watch([newKey, ...groupKey.split(',')].filter(Boolean)));
-	const newPhotos = $derived(photos.forReports(newIds));
-	const groupPhotos = $derived(photos.forReports(groupIds));
+	// Strings, so the effect only reruns for other reports, not every time the reports change.
+	const newId = $derived(item?.newReport.code ?? '');
+	const groupId = $derived(item?.existingGroup.code ?? '');
+	$effect(() => photos.watch([newId, groupId].filter(Boolean)));
+	// The API sends the photos of a whole group, and other reports may be merged into the new one.
+	const newPhotos = $derived(
+		photos.of(newId)?.photos?.filter((photo) => photo.reportId === newId) ?? null
+	);
+	const groupPhotos = $derived(photos.of(groupId)?.photos ?? null);
+
+	const waitingText = (id: string) =>
+		photos.of(id)?.failed ? 'Couldn’t load the photos. Trying again…' : 'Loading photos…';
 	const groupPhoto = $derived(
 		groupPhotos && groupPhotos.length > 0
 			? groupPhotos[duplicates.activePhotoIndex % groupPhotos.length]
@@ -65,12 +70,12 @@
 					{#if newPhotos && newPhotos.length > 0}
 						<img
 							class="photo-img"
-							src={newPhotos[0].src}
+							src={newPhotos[0].url}
 							alt="Photo from new report {item.newReport.code}"
 						/>
 					{:else}
 						<span class="photo-placeholder">
-							{newPhotos === null ? 'Loading photo…' : 'No photo attached'}
+							{newPhotos === null ? waitingText(newId) : 'No photo attached'}
 						</span>
 					{/if}
 					<span class="pill-tag">New report · {item.newReport.code}</span>
@@ -91,7 +96,7 @@
 					{#if groupPhoto && groupPhotos}
 						<img
 							class="photo-img"
-							src={groupPhoto.src}
+							src={groupPhoto.url}
 							alt="Photo from report {groupPhoto.reportId} in group {item.existingGroup.code}"
 						/>
 						<button
@@ -104,7 +109,7 @@
 						</button>
 					{:else}
 						<span class="photo-placeholder">
-							{groupPhotos === null ? 'Loading photos…' : 'No photos attached'}
+							{groupPhotos === null ? waitingText(groupId) : 'No photos attached'}
 						</span>
 					{/if}
 				</div>

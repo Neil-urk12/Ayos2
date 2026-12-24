@@ -9,14 +9,14 @@
 		onSelect,
 		interactive = true
 	}: {
-		/** Issue groups to pin; ones without GPS are skipped. */
+		/** Issue groups to pin. */
 		items: IssueGroup[];
 		onSelect?: (id: string) => void;
 		/** False for the small preview card: no zoom controls or scroll-wheel zoom. */
 		interactive?: boolean;
 	} = $props();
 
-	/** Cebu City, for when no group has GPS yet. */
+	/** Cebu City, for when there are no groups yet. */
 	const DEFAULT_CENTER: L.LatLngTuple = [10.3157, 123.8854];
 
 	let container: HTMLDivElement;
@@ -24,8 +24,6 @@
 	let layer: L.LayerGroup | undefined;
 	/** The pinned groups last fitted to, so live updates don't keep resetting the view. */
 	let fittedKey = '';
-
-	const pinned = $derived(items.filter((i) => i.location));
 
 	$effect(() => {
 		map = L.map(container, {
@@ -53,11 +51,11 @@
 	});
 
 	$effect(() => {
-		const groups = pinned;
+		const groups = items;
 		if (!map || !layer) return;
 		layer.clearLayers();
 		for (const group of groups) {
-			const { latitude, longitude } = group.location!;
+			const { latitude, longitude } = group.location;
 			const size = Math.min(44, 26 + group.reports * 3);
 			const icon = L.divIcon({
 				className: 'issue-pin-wrap',
@@ -91,10 +89,10 @@
 		if (key !== fittedKey) {
 			fittedKey = key;
 			if (groups.length === 1) {
-				map.setView([groups[0].location!.latitude, groups[0].location!.longitude], 16);
+				map.setView([groups[0].location.latitude, groups[0].location.longitude], 16);
 			} else if (groups.length > 1) {
 				map.fitBounds(
-					L.latLngBounds(groups.map((g) => [g.location!.latitude, g.location!.longitude])),
+					L.latLngBounds(groups.map((g) => [g.location.latitude, g.location.longitude])),
 					{ padding: [28, 28], maxZoom: 16 }
 				);
 			}

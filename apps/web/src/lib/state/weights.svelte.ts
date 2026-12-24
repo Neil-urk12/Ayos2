@@ -1,11 +1,14 @@
-import { doc, setDoc } from 'firebase/firestore';
-
-import { db } from '#lib/firebase.ts';
 import { priorityScore } from './queue.svelte.ts';
-import { DEFAULT_SETTINGS, settings, type Settings } from './settings.svelte.ts';
+import { NOT_SAVED } from './reports.svelte.ts';
+import {
+	DEFAULT_SETTINGS,
+	settings,
+	type SavedSettings,
+	type Settings
+} from './settings.svelte.ts';
 
 export interface WeightFactor {
-	/** Same keys as settings/priority `weights`. */
+	/** Same keys as the settings' `weights`. */
 	id: keyof Settings['weights'];
 	label: string;
 	description: string;
@@ -63,8 +66,31 @@ class WeightsState {
 		return Math.min(100, Math.max(0, priorityScore(4, 'High', 9, 6, w)));
 	});
 
-	/** Shows `s` in the form, replacing any unsaved edits. */
-	load(s: Settings) {
+	/**
+	 * The saved settings that the form was filled from. Saving has to start from these, not from
+	 * settings.current: their updatedAt is how the API notices that someone else saved meanwhile.
+	 */
+	#base: SavedSettings | null = null;
+
+	/** Whether the form says something else than the settings it was filled from. */
+	#edited(base: Settings) {
+		return (
+			this.factors.some((f) => f.weight !== base.weights[f.id]) ||
+			this.criticalThreshold !== base.criticalThreshold ||
+			this.duplicateScoreThreshold !== base.duplicates.threshold ||
+			this.clusterRadiusMeters !== base.duplicates.radiusMeters ||
+			this.recurrenceWindowDays !== base.duplicates.windowDays
+		);
+	}
+
+	/** Shows the saved settings in the form, unless that would wipe unsaved edits. */
+	sync(saved: SavedSettings) {
+		if (this.#base && this.#edited(this.#base)) return;
+		this.#base = saved;
+		this.#fill(saved);
+	}
+
+	#fill(s: Settings) {
 		for (const factor of this.factors) {
 			factor.weight = s.weights[factor.id];
 		}
@@ -75,7 +101,7 @@ class WeightsState {
 	}
 
 	resetDefaults() {
-		this.load(DEFAULT_SETTINGS);
+		this.#fill(DEFAULT_SETTINGS);
 		this.notify('Default weights restored. Save to apply them.');
 	}
 
@@ -84,9 +110,13 @@ class WeightsState {
 		this.noticeIsError = isError;
 	}
 
+	/**
+	 * Doesn't reach the API yet: PUT /api/settings with every field and the updatedAt of #base. That
+	 * includes duplicates.distanceWeight, timeWeight and imageWeight, which this page doesn't show.
+	 * It answers with the new updatedAt, or 409 CHANGED if someone else saved since.
+	 */
 	async saveChanges() {
-		// Same ranges as the page's inputs. Typed values skip min/max, empty ones bind as null,
-		// and a 0 radius/window divides by zero in duplicate matching.
+		// Same ranges as the page's inputs. Typed values skip min/max, and empty ones bind as null.
 		const checks: [unknown, number, number][] = [
 			...this.factors.map((f): [unknown, number, number] => [f.weight, 0, 1]),
 			[this.criticalThreshold, 50, 100],
@@ -103,39 +133,9 @@ class WeightsState {
 			);
 			return;
 		}
-		// Until Firestore answers, the form holds defaults; saving them would overwrite real values.
+		// Until the API answers, the form holds defaults; saving them would overwrite real values.
 		if (!settings.loaded || !this.isBalanced || this.saving) return;
-
-		this.saving = true;
-		try {
-			// merge keeps fields this page doesn't edit (distanceWeight, timeWeight).
-			await setDoc(
-				doc(db, 'settings', 'priority'),
-				{
-					weights: Object.fromEntries(this.factors.map((f) => [f.id, f.weight])),
-					criticalThreshold: this.criticalThreshold,
-					duplicates: {
-						threshold: this.duplicateScoreThreshold,
-						radiusMeters: this.clusterRadiusMeters,
-						windowDays: this.recurrenceWindowDays
-					}
-				},
-				{ merge: true }
-			);
-			this.notify(
-				`Saved priority weights (total ${this.totalWeight.toFixed(2)}) and triage thresholds.`
-			);
-		} catch (error) {
-			console.warn('[weights] Could not save settings:', error);
-			this.notify(
-				(error as { code?: string }).code === 'permission-denied'
-					? 'Only LGU admins can change priority weights.'
-					: 'Couldn’t save the weights. Check your connection and try again.',
-				true
-			);
-		} finally {
-			this.saving = false;
-		}
+		this.notify(NOT_SAVED, true);
 	}
 }
 
