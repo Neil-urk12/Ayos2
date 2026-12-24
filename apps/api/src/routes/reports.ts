@@ -14,6 +14,7 @@ import {
   REOPEN_NOTE,
 } from '../domain.ts';
 import { ApiError, jsonBody } from '../http.ts';
+import { announce } from '../notifications.ts';
 import { requireUser } from '../permissions.ts';
 import { listPhotos, photoUrl, withThumbnail } from '../photos.ts';
 import { requiredLine } from '../validation.ts';
@@ -274,7 +275,7 @@ export const reportRoutes = new Hono<AppEnv>()
       const user = c.get('user')!;
       const id = c.req.param('id');
       const { fixed } = c.req.valid('json');
-      const report = await c.get('db').transaction(async (tx) => {
+      const change = await c.get('db').transaction(async (tx) => {
         const before = await findReport(tx, id, user.id);
         if (!before.mine) {
           throw new ApiError(403, 'FORBIDDEN', 'Only people who reported this can answer.');
@@ -293,8 +294,9 @@ export const reportRoutes = new Hono<AppEnv>()
             ...(!fixed && { status: 'in_progress', statusNote: REOPEN_NOTE, resolvedAt: null }),
           })
           .where(eq(reports.id, id));
-        return findReport(tx, id, user.id);
+        return { before, after: await findReport(tx, id, user.id) };
       });
-      return c.json(withThumbnail(c, report));
+      await announce(c, [change]);
+      return c.json(withThumbnail(c, change.after));
     },
   );

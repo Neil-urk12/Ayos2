@@ -13,15 +13,16 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import { alias, type SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 
 import type { AppEnv } from '../app.ts';
-import type { Database, Transaction } from '../db/client.ts';
+import type { Database } from '../db/client.ts';
 import { imageScores, notDuplicateOf, reports, user } from '../db/schema.ts';
 import { ANALYSIS_TIMEOUT_MS, openStatuses } from '../domain.ts';
 import { inGroup, requireLead } from '../groups.ts';
 import { jsonBody } from '../http.ts';
+import { announce } from '../notifications.ts';
 import { requireStaff } from '../permissions.ts';
 import { listPhotos, photoUrl, withThumbnail } from '../photos.ts';
 
@@ -32,31 +33,36 @@ import { listPhotos, photoUrl, withThumbnail } from '../photos.ts';
 
 type Report = typeof reports.$inferSelect;
 
-/** A group's lead. Refuses a report that was merged into another. */
-async function findLead(db: Database | Transaction, id: string) {
-  const [report] = await db.select().from(reports).where(eq(reports.id, id));
-  return requireLead(report, id);
-}
-
 /**
  * Updates a group in one statement, since each one is a round trip made while holding the
- * database's write lock. In `changes`, columns read as they were before the update. Returns every
- * report in the group, so the dashboard can show the result without loading everything again.
+ * database's write lock. In `changes`, columns read as they were before the update. Tells the people
+ * who reported it, and returns every report in the group, so the dashboard can show the result
+ * without loading everything again.
  */
-function updateGroup(
-  db: Database,
+async function updateGroup(
+  c: Context<AppEnv>,
   id: string,
   changes: (lead: Report) => SQLiteUpdateSetSource<typeof reports>,
   only?: SQL,
 ) {
-  return db.transaction(async (tx) => {
-    const lead = await findLead(tx, id);
+  const [before, after] = await c.get('db').transaction(async (tx) => {
+    const group = () => tx.select().from(reports).where(inGroup(id)).orderBy(reports.createdAt);
+    const before = await group();
+    const lead = requireLead(
+      before.find((report) => report.id === id),
+      id,
+    );
     await tx
       .update(reports)
       .set(changes(lead))
       .where(and(inGroup(id), only));
-    return tx.select().from(reports).where(inGroup(id)).orderBy(reports.createdAt);
+    return [before, await group()];
   });
+  await announce(
+    c,
+    after.map((report) => ({ before: before.find(({ id }) => id === report.id)!, after: report })),
+  );
+  return after;
 }
 
 /** The reports duplicate review suggests matches for. Only they need what the next two load. */
@@ -135,7 +141,9 @@ export const staffReportRoutes = new Hono<AppEnv>()
   /** The photos on a report and on every report merged into it. */
   .get('/:id/photos', async (c) => {
     const db = c.get('db');
-    const { id } = await findLead(db, c.req.param('id'));
+    const id = c.req.param('id');
+    const [report] = await db.select().from(reports).where(eq(reports.id, id));
+    requireLead(report, id);
     const photos = await listPhotos(db, inGroup(id));
     return c.json({
       photos: photos.map(({ key, ...photo }) => ({ ...photo, url: photoUrl(c, key) })),
@@ -149,7 +157,7 @@ export const staffReportRoutes = new Hono<AppEnv>()
       const { status } = c.req.valid('json');
       const now = new Date();
       const resolved = status === 'resolved';
-      const group = await updateGroup(c.get('db'), c.req.param('id'), (lead) => ({
+      const group = await updateGroup(c, c.req.param('id'), (lead) => ({
         status,
         // Leaving 'removed' puts back the note from before, or residents would get the reason for
         // the removal as the latest update.
@@ -181,7 +189,7 @@ export const staffReportRoutes = new Hono<AppEnv>()
     async (c) => {
       const id = c.req.param('id');
       const { severity } = c.req.valid('json');
-      const group = await updateGroup(c.get('db'), id, () => ({ severity }), eq(reports.id, id));
+      const group = await updateGroup(c, id, () => ({ severity }), eq(reports.id, id));
       return c.json({ reports: group.map((report) => withThumbnail(c, report)) });
     },
   )
@@ -192,7 +200,7 @@ export const staffReportRoutes = new Hono<AppEnv>()
     jsonBody(z.strictObject({ note: note.min(1, 'Write an update before sending it.') })),
     async (c) => {
       const { note: statusNote } = c.req.valid('json');
-      const group = await updateGroup(c.get('db'), c.req.param('id'), () => ({ statusNote }));
+      const group = await updateGroup(c, c.req.param('id'), () => ({ statusNote }));
       return c.json({ reports: group.map((report) => withThumbnail(c, report)) });
     },
   )
@@ -205,7 +213,7 @@ export const staffReportRoutes = new Hono<AppEnv>()
       const { reason } = c.req.valid('json');
       const removedBy = c.get('user')!.id;
       const group = await updateGroup(
-        c.get('db'),
+        c,
         c.req.param('id'),
         () => ({
           status: 'removed',
@@ -223,7 +231,7 @@ export const staffReportRoutes = new Hono<AppEnv>()
   /** Undoes a removal: each report gets back its own status and note. */
   .post('/:id/restore', async (c) => {
     const group = await updateGroup(
-      c.get('db'),
+      c,
       c.req.param('id'),
       () => ({
         status: sql`coalesce(json_extract(${reports.preRemoval}, '$.status'), 'received')`,
@@ -245,7 +253,7 @@ export const staffReportRoutes = new Hono<AppEnv>()
     const id = c.req.param('id');
     const { seen } = c.req.valid('json');
     const group = await updateGroup(
-      c.get('db'),
+      c,
       id,
       (lead) => ({
         fixReviewedCount: Math.max(lead.fixReviewedCount, Math.min(seen, lead.confirmFixed)),
@@ -262,7 +270,7 @@ export const staffReportRoutes = new Hono<AppEnv>()
   .post('/:id/photos-checked', async (c) => {
     const now = new Date();
     const group = await updateGroup(
-      c.get('db'),
+      c,
       c.req.param('id'),
       () => ({
         analysisStatus: 'checked',
