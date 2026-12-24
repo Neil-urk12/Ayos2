@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import { weights } from '#lib/state/weights.svelte.ts';
 
@@ -8,6 +8,7 @@
 		const current = settings.current;
 		untrack(() => weights.sync(current));
 	});
+	onDestroy(() => weights.close());
 </script>
 
 <svelte:head>
