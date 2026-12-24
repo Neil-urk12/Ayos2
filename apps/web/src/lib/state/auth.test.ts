@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { account, fakeApi, forbidden, json, signedOut, unreachable } from '#lib/testing/browser.ts';
+import { POLL_MS } from '#lib/poll.ts';
+import {
+	account,
+	fakeApi,
+	fakeTab,
+	forbidden,
+	json,
+	signedOut,
+	unreachable
+} from '#lib/testing/browser.ts';
 
 vi.mock('$app/env/public', () => ({ PUBLIC_API_URL: '' }));
 
@@ -121,6 +130,58 @@ describe('a saved session', () => {
 		const asked = api.count(ME);
 		await vi.advanceTimersByTimeAsync(20_000);
 		expect(api.count(ME)).toBe(asked);
+	});
+
+	it('doesn’t sign them out when the first answer comes after they signed in', async () => {
+		const late = Promise.withResolvers<Response>();
+		api.answers[ME] = late.promise;
+		staff.init();
+		api.answers[ME] = json(account('staff'));
+		await signIn();
+		late.resolve(signedOut());
+		await settle();
+		expect(staff.signedIn).toBe(true);
+	});
+});
+
+describe('who is signed in', () => {
+	const ben = () => json({ ...account('staff'), id: 'u2', name: 'Ben Reyes' });
+	const reload = vi.fn();
+	let stop: () => void;
+	beforeEach(async () => {
+		reload.mockClear();
+		vi.stubGlobal('location', { reload });
+		fakeTab();
+		await signIn();
+		stop = staff.watch();
+	});
+	afterEach(() => stop());
+
+	it('follows a change of role', async () => {
+		api.answers[ME] = json(account('admin'));
+		await vi.advanceTimersByTimeAsync(POLL_MS);
+		expect(staff.isAdmin).toBe(true);
+		api.answers[ME] = json(account('staff'));
+		await vi.advanceTimersByTimeAsync(POLL_MS);
+		expect([staff.signedIn, staff.isAdmin]).toEqual([true, false]);
+		expect(reload).not.toHaveBeenCalled();
+	});
+
+	it('starts over when someone else signed in from another tab', async () => {
+		api.answers[ME] = ben();
+		await vi.advanceTimersByTimeAsync(POLL_MS);
+		expect(reload).toHaveBeenCalledOnce();
+	});
+
+	it('starts over when someone else signs in here, but not for the same person', async () => {
+		stop();
+		await staff.signOut();
+		await signIn();
+		expect(reload).not.toHaveBeenCalled();
+		await staff.signOut();
+		api.answers[ME] = ben();
+		await signIn();
+		expect(reload).toHaveBeenCalledOnce();
 	});
 });
 

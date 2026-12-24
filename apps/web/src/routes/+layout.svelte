@@ -22,13 +22,15 @@
 		else if (staff.signedIn && onLogin) goto(resolve('/'));
 	});
 
-	// Keep reports up to date while signed in.
+	// Keep the reports, the settings and who is signed in up to date while signed in.
 	$effect(() => {
 		if (!staff.signedIn) return;
 		return untrack(() => {
+			const stopAccount = staff.watch();
 			const stopReports = reports.start();
 			const stopSettings = settings.start();
 			return () => {
+				stopAccount();
 				stopReports();
 				stopSettings();
 				reports.stop();
@@ -61,6 +63,8 @@
 	</div>
 {:else if staff.waiting}
 	<p class="loading waiting" role="alert">{staff.waiting}</p>
+{:else if !staff.ready}
+	<p class="loading waiting" role="status">Loading…</p>
 {/if}
 
 <style>

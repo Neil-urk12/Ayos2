@@ -1,4 +1,5 @@
 import { api, ApiError, type ApiOptions } from '#lib/api.ts';
+import { poll } from '#lib/poll.ts';
 
 const NOT_STAFF =
 	'This account isn’t set up as LGU staff. Ask an administrator to grant staff access.';
@@ -57,6 +58,8 @@ class StaffAuth {
 	#started = false;
 	/** Goes up at every sign-in and sign-out, to tell answers to an earlier session's requests. */
 	#session = 0;
+	/** Who used this page last, and so who the filters, drafts and open issue in it belong to. */
+	#lastId: string | null = null;
 
 	init() {
 		if (this.#started) return;
@@ -81,6 +84,19 @@ class StaffAuth {
 				}, RETRY_MS);
 			}
 		}
+	}
+
+	/**
+	 * Keeps asking who is signed in, until the returned function is called. Tabs share the cookie, so
+	 * someone else can sign in from another one, and an administrator can change the person's role.
+	 */
+	watch() {
+		return poll(
+			(signal) => this.request<Account>('/api/me', { signal }),
+			(account) => this.#enter(account),
+			// request() handles a session that ended, and the reports say when the API can't be reached.
+			() => {}
+		);
 	}
 
 	async signIn(email: string, password: string) {
@@ -126,6 +142,9 @@ class StaffAuth {
 
 	async #enter(account: Account) {
 		if (isStaff(account)) {
+			// Starting over is the simplest way to leave nothing of the other person's behind.
+			if (this.#lastId && this.#lastId !== account.id) return location.reload();
+			this.#lastId = account.id;
 			if (!this.user) this.#session += 1;
 			this.user = account;
 			this.ready = true;
