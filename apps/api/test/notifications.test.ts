@@ -539,38 +539,56 @@ test('gives up on a request after 10 seconds', async () => {
   expect(expo.requests).toHaveLength(1);
 });
 
-test('one token that Expo refuses doesn’t stop everyone else’s', async () => {
-  const { act, queue, deliver, expo, crowd } = await setup();
-  const errors = muteErrors();
-  await crowd(60);
-  await act(`${LEAD}/status`, { status: 'verified' });
-  const bad = phone('p0042');
-  const delivered: string[] = [];
-  expo.answer = (messages) => {
-    if (messages.some(({ to }) => to === bad))
-      return refusal(400, 'VALIDATION_ERROR', `Bad: ${bad}`);
-    delivered.push(...messages.map(({ to }) => to));
-    return undefined;
-  };
-  expect(await deliver(queue.sent[0])).toBe('done');
-  expect(delivered).toHaveLength(62);
-  expect(new Set(delivered).size).toBe(62);
-  expect(errors).toHaveBeenCalledTimes(1);
-  const logged = inspect(errors.mock.calls, { depth: 9 });
-  expect(logged).toContain('Expo answered 400 (VALIDATION_ERROR)');
-  expect(logged).not.toContain('PushToken');
-  // The rest are still followed up.
-  const receipts = queue.sent.at(-1) as Extract<Job, { type: 'check-receipts' }>;
-  expect(Object.keys(receipts.receipts)).toHaveLength(62);
-});
+// Expo's docs don't say which status it answers for tokens from different apps.
+test.each([400, 422])(
+  'one token that Expo refuses with %i doesn’t stop everyone else’s, or repeat them',
+  async (status) => {
+    const { act, queue, deliver, expo, crowd } = await setup();
+    const errors = muteErrors();
+    await crowd(130);
+    await act(`${LEAD}/status`, { status: 'verified' });
+    const bad = phone('p0042');
+    const delivered: string[] = [];
+    expo.answer = (messages) => {
+      if (messages.some(({ to }) => to === bad))
+        return refusal(status, 'VALIDATION_ERROR', `Bad: ${bad}`);
+      // Expo is down for a moment, after the first part was sent.
+      if (delivered.length > 0 && errors.mock.calls.length === 0)
+        return refusal(503, 'UNAVAILABLE');
+      delivered.push(...messages.map(({ to }) => to));
+      return undefined;
+    };
+    const followedUp: string[] = [];
+    for (let job; (job = queue.sent.shift());) {
+      if (job.type === 'check-receipts') {
+        followedUp.push(...Object.values(job.receipts));
+        continue;
+      }
+      const outcome: string = await deliver(job);
+      if (outcome === 'retry') queue.sent.push(job);
+    }
+    expect(delivered).toHaveLength(132);
+    expect(new Set(delivered).size).toBe(132);
+    expect(followedUp.sort()).toEqual(delivered.sort());
+    expect(errors.mock.calls.map(([text]) => text)).toEqual([
+      '[jobs] notify failed:',
+      '[notifications] 1 weren’t sent:',
+    ]);
+    const logged = inspect(errors.mock.calls, { depth: 9 });
+    expect(logged).toContain(`Expo answered ${status} (VALIDATION_ERROR)`);
+    expect(logged).not.toContain('PushToken');
+  },
+);
 
-test('a refused access token isn’t tried again', async () => {
+test.each([401, 403])('an access token refused with %i isn’t tried again', async (status) => {
   const { act, queue, deliver, expo } = await setup();
   const errors = muteErrors();
   await act(`${LEAD}/status`, { status: 'verified' });
-  expo.answer = () => refusal(401, 'UNAUTHORIZED');
-  expect(await deliver(queue.sent[0])).toBe('done');
+  const [job] = queue.sent;
+  expo.answer = () => refusal(status, 'UNAUTHORIZED');
+  expect(await deliver(job)).toBe('done');
   expect(expo.requests).toHaveLength(1);
+  expect(queue.sent).toEqual([job]);
   expect(inspect(errors.mock.calls, { depth: 9 })).toContain('UNAUTHORIZED');
 });
 
@@ -632,10 +650,15 @@ test('receipts that can’t be fetched are tried again, and missing ones are lef
 });
 
 test('trouble after sending doesn’t send it again', async () => {
-  const { act, queue, deliver, db } = await setup();
+  const { act, queue, deliver, db, expo } = await setup();
   const errors = muteErrors();
   await act(`${LEAD}/status`, { status: 'verified' });
   const [job] = queue.sent;
+  // Fewer results than messages, so there's no telling whose they are.
+  expo.answer = () => Response.json({ data: [] });
+  expect(await deliver(job)).toBe('done');
+  expect(errors.mock.calls.splice(0)[0][0]).toContain('Couldn’t follow up');
+  expo.answer = () => undefined;
   queue.failing = true;
   expect(await deliver(job)).toBe('done');
   expect(errors.mock.calls[0][0]).toContain('Couldn’t follow up');

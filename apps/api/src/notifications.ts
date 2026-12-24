@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, ne } from 'drizzle-orm';
+import { and, eq, gt, inArray, lte, ne } from 'drizzle-orm';
 import type { Context } from 'hono';
 
 import type { AppEnv } from './app.ts';
@@ -6,7 +6,7 @@ import type { Database } from './db/client.ts';
 import { pushTokens, reports, supporters } from './db/schema.ts';
 import { REOPEN_NOTE, statusLabels, type ReportStatus } from './domain.ts';
 import { loggable } from './errors.ts';
-import { getReceipts, MAX_MESSAGES, sendPush, type PushResult } from './expo.ts';
+import { ExpoError, getReceipts, MAX_MESSAGES, sendPush, type PushResult } from './expo.ts';
 import type { Jobs } from './jobs.ts';
 
 /*
@@ -40,8 +40,10 @@ export type Announcement = {
   /** Who made the change. They know. */
   actorId: string;
   notices: Notice[];
-  /** Phones up to this token were done by an earlier job. */
+  /** Phones up to this token are done by an earlier job. */
   after?: string;
+  /** Phones past this token are done by another job. */
+  until?: string;
 };
 
 type Report = {
@@ -109,7 +111,7 @@ type Tools = { db: Database; jobs: Jobs; expoToken: string | undefined };
 
 /** Sends an announcement to up to 100 phones, and queues another job if there are more. */
 export async function notify({ db, jobs, expoToken }: Tools, announcement: Announcement) {
-  const { id, actorId, notices, after = '' } = announcement;
+  const { id, actorId, notices, after = '', until } = announcement;
   const byReport = new Map(notices.map((notice) => [notice.reportId, notice]));
   const rows = await db
     .select({
@@ -127,6 +129,7 @@ export async function notify({ db, jobs, expoToken }: Tools, announcement: Annou
         inArray(supporters.reportId, [...byReport.keys()]),
         ne(supporters.userId, actorId),
         gt(pushTokens.token, after),
+        until ? lte(pushTokens.token, until) : undefined,
       ),
     )
     .orderBy(pushTokens.token, reports.createdAt, reports.id);
@@ -153,7 +156,20 @@ export async function notify({ db, jobs, expoToken }: Tools, announcement: Annou
   if (messages.length === 0) return;
 
   // A single request per job, so that a retry doesn't repeat the ones that worked.
-  const results = await sendPush(messages, expoToken);
+  let results: [token: string, result: PushResult][] = [];
+  try {
+    results = await sendPush(messages, expoToken);
+  } catch (error) {
+    if (!(error instanceof ExpoError && error.permanent)) throw error;
+    // One bad token fails everyone's, such as one from another app. Halving finds it.
+    if (messages.length > 1 && !error.badAccessToken) {
+      const middle = messages[Math.ceil(messages.length / 2) - 1].to;
+      await jobs.send({ type: 'notify', ...announcement, until: middle });
+      await jobs.send({ type: 'notify', ...announcement, after: middle });
+      return;
+    }
+    console.error(`[notifications] ${messages.length} weren’t sent:`, loggable(error));
+  }
   if (phones.size > messages.length) {
     await jobs.send({ type: 'notify', ...announcement, after: messages.at(-1)!.to });
   }
