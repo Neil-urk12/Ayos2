@@ -473,4 +473,11 @@ test('staff can see the photos of a whole group, with whose they are', async () 
     { reportId: child, position: 0, userId: bob },
   ]);
   expect(body.photos[0]).not.toHaveProperty('key');
+
+  // Like the other staff routes, it takes the lead's id.
+  expect(await as('staff', 'GET', `/staff/reports/${child}/photos`)).toMatchObject({
+    status: 409,
+    body: { code: 'MERGED', mergedInto: ID },
+  });
+  expect((await as('staff', 'GET', '/staff/reports/AY-NNNN2345/photos')).status).toBe(404);
 });

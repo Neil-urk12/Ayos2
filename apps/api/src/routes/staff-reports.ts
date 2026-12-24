@@ -17,8 +17,20 @@ import { listPhotos, photoUrl, withThumbnail } from '../photos.ts';
  */
 
 type Report = typeof reports.$inferSelect;
+type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 
 const inGroup = (id: string) => or(eq(reports.id, id), eq(reports.mergedInto, id));
+
+/** A group's lead. Refuses a report that was merged into another. */
+async function findLead(db: Database | Transaction, id: string) {
+  const [lead] = await db.select().from(reports).where(eq(reports.id, id));
+  if (!lead) throw new ApiError(404, 'NOT_FOUND', 'That report no longer exists.');
+  const { mergedInto } = lead;
+  if (mergedInto) {
+    throw new ApiError(409, 'MERGED', `${id} was merged into ${mergedInto}.`, { mergedInto });
+  }
+  return lead;
+}
 
 /**
  * Updates a group in one statement, since each one is a round trip made while holding the
@@ -32,12 +44,7 @@ function updateGroup(
   only?: SQL,
 ) {
   return db.transaction(async (tx) => {
-    const [lead] = await tx.select().from(reports).where(eq(reports.id, id));
-    if (!lead) throw new ApiError(404, 'NOT_FOUND', 'That report no longer exists.');
-    const { mergedInto } = lead;
-    if (mergedInto) {
-      throw new ApiError(409, 'MERGED', `${id} was merged into ${mergedInto}.`, { mergedInto });
-    }
+    const lead = await findLead(tx, id);
     await tx
       .update(reports)
       .set(changes(lead))
@@ -63,7 +70,9 @@ export const staffReportRoutes = new Hono<AppEnv>()
 
   /** The photos on a report and on every report merged into it. */
   .get('/:id/photos', async (c) => {
-    const photos = await listPhotos(c.get('db'), inGroup(c.req.param('id')));
+    const db = c.get('db');
+    const { id } = await findLead(db, c.req.param('id'));
+    const photos = await listPhotos(db, inGroup(id));
     return c.json({
       photos: photos.map(({ key, ...photo }) => ({ ...photo, url: photoUrl(c, key) })),
     });
