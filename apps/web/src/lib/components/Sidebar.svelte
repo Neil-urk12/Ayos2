@@ -26,6 +26,7 @@
 	]);
 
 	let logoutError = $state<string | null>(null);
+	let loggingOut = $state(false);
 
 	async function handleLogout() {
 		if (onLogout) {
@@ -33,11 +34,15 @@
 			return;
 		}
 		logoutError = null;
+		// The answer to a second click could come after the next person signed in, and sign them out.
+		loggingOut = true;
 		try {
 			// The layout sends signed-out users to /login.
 			await staff.signOut();
 		} catch (error) {
 			logoutError = `You’re still signed in. ${authErrorMessage(error)}`;
+		} finally {
+			loggingOut = false;
 		}
 	}
 </script>
@@ -81,7 +86,7 @@
 	<div class="footer-card">
 		<div class="user-name">{staff.displayName}</div>
 		<div class="user-role">Reviewer · City Engineering</div>
-		<button type="button" class="logout-btn" onclick={handleLogout}>
+		<button type="button" class="logout-btn" disabled={loggingOut} onclick={handleLogout}>
 			<svg
 				width="13"
 				height="13"
@@ -97,7 +102,7 @@
 				<polyline points="16 17 21 12 16 7" />
 				<line x1="21" y1="12" x2="9" y2="12" />
 			</svg>
-			<span>Log out</span>
+			<span>{loggingOut ? 'Logging out…' : 'Log out'}</span>
 		</button>
 		{#if logoutError}
 			<p class="logout-error" role="alert">{logoutError}</p>
@@ -223,7 +228,11 @@
 		transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 	}
 
-	.logout-btn:hover {
+	.logout-btn:disabled {
+		opacity: 0.6;
+		cursor: default;
+	}
+	.logout-btn:hover:not(:disabled) {
 		background: rgba(239, 68, 68, 0.15);
 		border-color: rgba(248, 113, 113, 0.45);
 		color: #fecaca;
