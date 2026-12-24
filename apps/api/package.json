@@ -12,8 +12,11 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "db:migrate:prod": "node --env-file=.env.production node_modules/drizzle-kit/bin.cjs migrate",
     "seed": "node --env-file=.env scripts/seed.ts",
-    "set-role": "node --env-file=.env scripts/set-role.ts"
+    "seed:prod": "node --env-file=.env.production scripts/seed.ts",
+    "set-role": "node --env-file=.env scripts/set-role.ts",
+    "set-role:prod": "node --env-file=.env.production scripts/set-role.ts"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "^1.7.31",

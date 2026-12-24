@@ -48,12 +48,27 @@ nothing, and logs that a reset was requested.
 
 ## Deploying
 
-Put the production values from `.env.example` in `.env.production`, which git ignores, then:
+Use a separate Turso database for production. Put every value from `.env.example` in
+`.env.production`, which git ignores, with that database's address and token and a new secret. The
+`:prod` scripts read that file; the plain ones always use `.env`. The first time:
 
 ```sh
+pnpm db:migrate:prod   # create the tables
+pnpm seed:prod         # add the safety tips and default priority settings
 pnpm exec cf auth login
-pnpm exec cf deploy --secrets-file .env.production   # later deploys: pnpm exec cf deploy
+pnpm exec cf deploy --secrets-file .env.production
 ```
+
+Then make the first admin. Until the dashboard and the app use this API, sign up by sending a POST
+to `/api/auth/sign-up/email` with a JSON body holding `email`, `password`, `name` and `lgu`. After
+that:
+
+```sh
+pnpm set-role:prod you@lgu.gov.ph admin
+```
+
+For later deploys, run `pnpm db:migrate:prod` first if there are new migrations, then
+`pnpm exec cf deploy`.
 
 The dashboard and the API must share a site, or browsers won't send the sign-in cookie: either both
 on the same account's `workers.dev`, or both under one domain of your own. A dashboard on Firebase
