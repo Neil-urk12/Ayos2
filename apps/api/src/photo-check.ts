@@ -1,4 +1,4 @@
-import { and, eq, exists, gte, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, eq, exists, gte, inArray, ne, or } from 'drizzle-orm';
 
 import type { Database, Transaction } from './db/client.ts';
 import { embeddings, imageScores, photos, reports } from './db/schema.ts';
@@ -118,7 +118,8 @@ async function compare(
   const { radiusMeters, windowDays } = duplicateLimits(saved?.value);
   // The dashboard applies the exact window. It rounds the gap down to days, hence the extra one.
   const oldest = new Date(report.createdAt.getTime() - (windowDays + 1) * DAY_MS);
-  const groups = await db
+  // Merged reports too: they can be close enough when their lead isn't, and be unmerged later.
+  const candidates = await db
     .select({ id: reports.id, latitude: reports.latitude, longitude: reports.longitude })
     .from(reports)
     .where(
@@ -126,14 +127,13 @@ async function compare(
         eq(reports.category, report.category),
         gte(reports.createdAt, oldest),
         ne(reports.id, report.id),
-        isNull(reports.mergedInto),
         // Staff took it down as invalid, so it isn't an issue to match.
         ne(reports.status, 'removed'),
       ),
     );
-  const nearby = groups
-    .filter((group) => distanceMeters(report, group) <= radiusMeters)
-    .map((group) => group.id);
+  const nearby = candidates
+    .filter((other) => distanceMeters(report, other) <= radiusMeters)
+    .map((other) => other.id);
   if (nearby.length === 0) return [];
 
   const vectors = await db

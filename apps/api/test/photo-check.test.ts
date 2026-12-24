@@ -146,6 +146,18 @@ test('leaves out groups that can’t be duplicates', async () => {
   expect((await row()).analysisStatus).toBe('done');
 });
 
+test('scores a merged report that is near when its lead isn’t', async () => {
+  const { group, upload, deliver, scores } = await setup();
+  const old = { createdAt: new Date(NOW.getTime() - 40 * DAY) };
+  await group('AY-FAR23456', [1, 0], FAR);
+  await group('AY-CHILD234', [1, 0], { ...NEAR, mergedInto: 'AY-FAR23456' });
+  await group('AY-DD234567', [1, 0], old);
+  await group('AY-CHILD345', [0, 1], { mergedInto: 'AY-DD234567' });
+  await upload();
+  await deliver();
+  expect(await scores()).toEqual({ 'AY-CHILD234': 1, 'AY-CHILD345': 0 });
+});
+
 test('a photo deleted or replaced during the check isn’t scored', async () => {
   const { db, group, upload, deliver, scores, row } = await setup();
   await group('AY-SAME2345', [1, 0]);
