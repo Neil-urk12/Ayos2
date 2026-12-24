@@ -5,17 +5,32 @@
 
 export const EMBEDDING_MODEL = '@cf/google/embeddinggemma-2';
 const DIMENSIONS = 768;
+/**
+ * Workers AI can keep a request waiting when it's busy, and the jobs behind this one wait too. Up to
+ * 5 checks can run out of time in a row and still be marked as failed within the 5 minutes.
+ */
+const TIMEOUT_MS = 10_000;
 
 /** The part of the Workers AI binding this uses. Its types don't have this model yet. */
-export type Ai = { run(model: string, input: Record<string, unknown>): Promise<unknown> };
+export type Ai = {
+  run(
+    model: string,
+    input: Record<string, unknown>,
+    options: { signal: AbortSignal },
+  ): Promise<unknown>;
+};
 
 /** A photo as a vector of length 1. */
 export async function embedPhoto(ai: Ai, jpeg: Uint8Array): Promise<Float32Array> {
   const url = `data:image/jpeg;base64,${Buffer.from(jpeg).toString('base64')}`;
-  const answer = (await ai.run(EMBEDDING_MODEL, {
+  const input = {
     messages: [[{ role: 'user', content: [{ type: 'image_url', image_url: { url } }] }]],
     dimensions: DIMENSIONS,
-  })) as { data?: { embedding?: number[] }[] };
+  };
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const answer = (await ai.run(EMBEDDING_MODEL, input, { signal })) as {
+    data?: { embedding?: number[] }[];
+  };
   const vector = Float32Array.from(answer.data?.[0]?.embedding ?? []);
   const length = Math.hypot(...vector);
   // Also catches NaN, which would otherwise spread into every score.

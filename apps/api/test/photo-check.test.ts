@@ -280,7 +280,7 @@ test('a photo the AI can’t read is tried again, then marked for staff', async 
   });
 });
 
-test('retries leave staff time to hear of it within 5 minutes', async () => {
+test('a failed check is tried again after 10, 20 and 40 seconds', async () => {
   const { db, upload, queue, bucket } = await setup();
   muteErrors();
   await upload();
@@ -367,6 +367,20 @@ test('if the job can’t be queued, the photo is saved and staff are asked to lo
     analysisStatus: 'failed',
     analysisError: 'Couldn’t analyse the photo',
   });
+});
+
+test('an AI that doesn’t answer is given up on after 10 seconds', async () => {
+  // Skips the wait: the signal is one that has already run out.
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+  const hanging: Ai = {
+    run: (_model, _input, { signal }) =>
+      new Promise((_resolve, reject) => {
+        if (signal.aborted) reject(signal.reason as Error);
+      }),
+  };
+  await expect(embedPhoto(hanging, jpeg())).rejects.toThrow('aborted');
+  expect(timeout).toHaveBeenCalledWith(10_000);
+  timeout.mockRestore();
 });
 
 test('an answer that isn’t a usable vector is an error', async () => {

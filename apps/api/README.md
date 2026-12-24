@@ -83,9 +83,9 @@ thumbnail answers 409 `NO_PHOTO`. Deleting the photo deletes the thumbnail too.
 
 The reporter's first photo starts the photo check (FR-15): a queue job compares it with the photos
 of nearby issue groups, using EmbeddingGemma 2 on Workers AI. `analysisStatus` on the report says
-how it went. It's `pending` until the check is `done`, or `failed` after 4 tries in about a minute;
-`analysisError` then says why. The dashboard asks staff to look at the photos themselves when a
-check failed, or has been pending for more than 5 minutes since `analysisUpdatedAt`.
+how it went. It's `pending` until the check is `done`, or `failed` after 4 tries, usually within 2
+minutes; `analysisError` then says why. The dashboard asks staff to look at the photos themselves
+when a check failed, or has been pending for more than 5 minutes since `analysisUpdatedAt`.
 
 `pnpm dev` keeps photos and the queue on your computer, in `.cloudflare/state`. The AI only runs on
 Cloudflare, so photo checks end as `failed`. To run them for real, sign in with
