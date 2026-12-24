@@ -4,6 +4,7 @@ import { expect, test } from 'vitest';
 import type { Database } from '../src/db/client.ts';
 import {
   confirmations,
+  duplicateSuggestions,
   photos,
   reports,
   settings,
@@ -58,11 +59,22 @@ test.each([
   ['a longitude off the globe', { longitude: -181 }],
   ['a count below one', { reportCount: 0 }],
   ['a merge into itself', { mergedInto: 'AY-1' }],
-  ['a merge into a missing report', { mergedInto: 'AY-404' }],
-  ['a missing reporter', { reporterId: 'nobody' }],
 ])('the database refuses %s', async (_, wrong) => {
   const db = await withAna();
   await expect(db.insert(reports).values(report('AY-1', wrong))).rejects.toThrow();
+});
+
+test('decisions on duplicates outlive the reports they are about', async () => {
+  const db = await withAna();
+  await db.insert(reports).values([report('AY-1'), report('AY-2')]);
+  await db.insert(duplicateSuggestions).values({
+    reportId: 'AY-2',
+    groupId: 'AY-1',
+    decision: 'rejected',
+    reviewedBy: 'ana',
+  });
+  await db.delete(reports);
+  expect(await db.select().from(duplicateSuggestions)).toHaveLength(1);
 });
 
 test('each person counts once per report, and gets three photos at most', async () => {

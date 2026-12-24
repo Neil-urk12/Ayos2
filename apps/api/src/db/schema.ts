@@ -93,7 +93,10 @@ export const reports = sqliteTable(
     mergeScore: real('merge_score'),
     mergedBy: text('merged_by').references(() => user.id),
     mergedAt: timestamp('merged_at'),
-    /** The report's own values before the merge copied the group's over them; for unmerge. */
+    /**
+     * The report's own values before the merge copied the group's over them; for unmerge. Don't copy
+     * verifiedAt itself: it's when this report was verified, which the time-to-verify figure uses.
+     */
     preMerge: text('pre_merge', { mode: 'json' }).$type<{
       status: ReportStatus;
       statusNote: string | null;
@@ -224,12 +227,15 @@ export const notDuplicateOf = sqliteTable(
   (t) => [primaryKey({ columns: [t.reportId, t.groupId] })],
 );
 
-/** Each staff decision on a suggested match, with its evidence, for the duplicate evaluation. */
+/**
+ * Each staff decision on a suggested match, with its evidence, for the duplicate evaluation. The
+ * ids are deliberately not foreign keys: decisions are kept after a report is deleted.
+ */
 export const duplicateSuggestions = sqliteTable(
   'duplicate_suggestions',
   {
-    reportId: reportId(),
-    groupId: groupId(),
+    reportId: text('report_id').notNull(),
+    groupId: text('group_id').notNull(),
     decision: text('decision', { enum: duplicateDecisions }).notNull(),
     /** The merge was undone later, so the match turned out wrong. */
     unmerged: integer('unmerged', { mode: 'boolean' }).notNull().default(false),
