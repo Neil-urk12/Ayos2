@@ -10,6 +10,12 @@ const firebaseVar = (description: string) => ({
 });
 
 export const variables = defineEnvVars({
+	PUBLIC_API_URL: {
+		public: true,
+		static: true,
+		schema: (value: string | undefined) => value?.trim().replace(/\/+$/, '') ?? '',
+		description: 'Address of the API (apps/api); empty when it serves the dashboard itself'
+	},
 	PUBLIC_FIREBASE_API_KEY: firebaseVar('Firebase web app apiKey'),
 	PUBLIC_FIREBASE_AUTH_DOMAIN: firebaseVar('Firebase web app authDomain'),
 	PUBLIC_FIREBASE_PROJECT_ID: firebaseVar('Firebase projectId'),
