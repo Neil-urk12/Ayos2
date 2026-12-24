@@ -303,7 +303,7 @@ test('deleting the reporter’s first photo also deletes what was made from it',
   await queue.deliver(queue.sent[0], { db, files: bucket.files, ai: fakeAi(() => [1]) });
   expect((await row()).analysisStatus).toBe('done');
   expect(await db.select().from(embeddings)).toHaveLength(1);
-  await db.insert(imageScores).values({ reportId: ID, groupId: ID, score: 1 });
+  await db.insert(imageScores).values({ reportId: ID, otherId: ID, score: 1 });
 
   // Another photo leaves them alone.
   await as('staff', 'DELETE', `/reports/${ID}/photos/${other}`);

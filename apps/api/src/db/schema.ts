@@ -214,11 +214,26 @@ export const embeddings = sqliteTable('embeddings', {
   createdAt: createdAt(),
 });
 
-/** Photo similarity (0–1) between a report and each nearby group it was compared with. */
+/**
+ * How alike (0–1) the first photos of two reports are. Every pair is saved both ways round, so that
+ * looking up either report finds it. A report's score for a group is its best one with any report
+ * in it, worked out when read: groups change when staff merge and unmerge, but a pair's score
+ * doesn't.
+ */
 export const imageScores = sqliteTable(
   'image_scores',
-  { reportId: reportId(), groupId: groupId(), score: real('score').notNull() },
-  (t) => [primaryKey({ columns: [t.reportId, t.groupId] })],
+  {
+    reportId: reportId(),
+    otherId: text('other_id')
+      .notNull()
+      .references(() => reports.id, { onDelete: 'cascade' }),
+    score: real('score').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.reportId, t.otherId] }),
+    // For deleting a photo's scores.
+    index('image_scores_other_id').on(t.otherId),
+  ],
 );
 
 /** Groups staff said a report is not a duplicate of, so they aren't suggested again. */

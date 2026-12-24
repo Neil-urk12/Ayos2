@@ -1,9 +1,9 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, or } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 
 import type { AppEnv } from '../app.ts';
-import type { Database } from '../db/client.ts';
+import type { Database, Transaction } from '../db/client.ts';
 import { embeddings, imageScores, photos, reports, supporters } from '../db/schema.ts';
 import { loggable } from '../errors.ts';
 import { ApiError } from '../http.ts';
@@ -27,7 +27,6 @@ import {
  * just after. So whatever should follow them is then sent as jobs, which look at what was saved.
  */
 
-type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 type C = Context<AppEnv>;
 
 /** How long jobs wait after a failed transaction, so that it's over by the time they look. */
@@ -115,7 +114,9 @@ async function deleteLater(c: C, reportId: string, key: string, delaySeconds: nu
 /** Clears what a photo check found. */
 async function clearCheck(tx: Transaction, reportId: string) {
   await tx.delete(embeddings).where(eq(embeddings.reportId, reportId));
-  await tx.delete(imageScores).where(eq(imageScores.reportId, reportId));
+  await tx
+    .delete(imageScores)
+    .where(or(eq(imageScores.reportId, reportId), eq(imageScores.otherId, reportId)));
 }
 
 export const photoRoutes = new Hono<AppEnv>()
@@ -237,8 +238,6 @@ export const photoRoutes = new Hono<AppEnv>()
       if (photo.userId !== report.reporterId || photo.position !== 0) return;
       if (report.thumbnailKey) keys.push(report.thumbnailKey);
       await clearCheck(tx, reportId);
-      // How alike other reports were to this photo.
-      await tx.delete(imageScores).where(eq(imageScores.groupId, reportId));
       await tx
         .update(reports)
         .set({
