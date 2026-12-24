@@ -195,6 +195,12 @@ test('the reporter can edit their description and danger flag, and nothing else'
   ]) {
     expect((await edit('alice', field)).status).toBe(400);
   }
+  for (const person of ['alice', 'bob'] as const) {
+    expect(await edit(person, {})).toMatchObject({
+      status: 400,
+      body: { message: 'Nothing to change.' },
+    });
+  }
   expect((await edit('bob', { description: 'Not a pothole' })).status).toBe(403);
   expect((await edit('staff', { description: 'Not a pothole' })).status).toBe(403);
   expect(await row()).toEqual(before);

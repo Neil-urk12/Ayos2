@@ -83,6 +83,11 @@ function checkStillCounts(report: { mergedInto: string | null; status: string })
 
 const description = z.string().trim().max(2000, 'Use at most 2,000 characters.');
 
+const reportEdit = z
+  .strictObject({ description, danger: z.boolean() })
+  .partial()
+  .refine((changes) => Object.keys(changes).length > 0, 'Nothing to change.');
+
 const newReport = z.strictObject({
   /** Made by the app, so sending again after a lost connection doesn't file it twice. */
   id: z.string().regex(/^AY-[A-HJ-NP-Z2-9]{8}$/, 'Use an id like AY-7KQ2MXP4.'),
@@ -164,28 +169,23 @@ export const reportRoutes = new Hono<AppEnv>()
     return c.json(report, created ? 201 : 200);
   })
 
-  .patch(
-    '/:id',
-    requireUser,
-    jsonBody(z.strictObject({ description, danger: z.boolean() }).partial()),
-    async (c) => {
-      const user = c.get('user')!;
-      const id = c.req.param('id');
-      const report = await c.get('db').transaction(async (tx) => {
-        await findReport(tx, id, user.id);
-        const changed = await tx
-          .update(reports)
-          .set(c.req.valid('json'))
-          .where(and(eq(reports.id, id), eq(reports.reporterId, user.id)))
-          .returning({ id: reports.id });
-        if (changed.length === 0) {
-          throw new ApiError(403, 'FORBIDDEN', 'Only the person who filed a report can edit it.');
-        }
-        return findReport(tx, id, user.id);
-      });
-      return c.json(report);
-    },
-  )
+  .patch('/:id', requireUser, jsonBody(reportEdit), async (c) => {
+    const user = c.get('user')!;
+    const id = c.req.param('id');
+    const report = await c.get('db').transaction(async (tx) => {
+      await findReport(tx, id, user.id);
+      const changed = await tx
+        .update(reports)
+        .set(c.req.valid('json'))
+        .where(and(eq(reports.id, id), eq(reports.reporterId, user.id)))
+        .returning({ id: reports.id });
+      if (changed.length === 0) {
+        throw new ApiError(403, 'FORBIDDEN', 'Only the person who filed a report can edit it.');
+      }
+      return findReport(tx, id, user.id);
+    });
+    return c.json(report);
+  })
 
   /** "Looks the same": adds the caller to a report. Joining twice changes nothing. */
   .post('/:id/join', requireUser, async (c) => {

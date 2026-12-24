@@ -82,8 +82,11 @@ export const staffReportRoutes = new Hono<AppEnv>()
         // The app asks the people who reported it "LGU marked this fixed. Is it?"
         awaitingConfirmation: resolved,
         resolvedAt: resolved ? now : null,
-        // Resolving answers the residents' "Looks fixed", so those count as reviewed.
-        ...(resolved && { fixReviewedCount: reports.confirmFixed }),
+        // Resolving answers the residents' "Looks fixed", so those count as reviewed. Only the lead's:
+        // staff aren't shown the ones a merged report got before the merge.
+        ...(resolved && {
+          fixReviewedCount: sql`case when ${reports.id} = ${lead.id} then ${reports.confirmFixed} else ${reports.fixReviewedCount} end`,
+        }),
       }));
       return c.json({ reports: group });
     },
@@ -141,7 +144,7 @@ export const staffReportRoutes = new Hono<AppEnv>()
       c.get('db'),
       c.req.param('id'),
       () => ({
-        status: sql`json_extract(${reports.preRemoval}, '$.status')`,
+        status: sql`coalesce(json_extract(${reports.preRemoval}, '$.status'), 'received')`,
         statusNote: noteBeforeRemoval,
         preRemoval: null,
         removedBy: null,
@@ -153,7 +156,8 @@ export const staffReportRoutes = new Hono<AppEnv>()
 
   /**
    * Keeps an issue open after "Looks fixed" answers: staff checked and it's still broken. `seen` is
-   * how many answers they were shown, so ones that arrive meanwhile still flag it.
+   * how many answers they were shown, so ones that arrive meanwhile still flag it. It never goes
+   * down, or an out-of-date page would flag answers a colleague already reviewed.
    */
   .post('/:id/keep-open', jsonBody(z.strictObject({ seen: z.int().min(0) })), async (c) => {
     const id = c.req.param('id');
@@ -161,7 +165,9 @@ export const staffReportRoutes = new Hono<AppEnv>()
     const group = await updateGroup(
       c.get('db'),
       id,
-      (lead) => ({ fixReviewedCount: Math.min(seen, lead.confirmFixed) }),
+      (lead) => ({
+        fixReviewedCount: Math.max(lead.fixReviewedCount, Math.min(seen, lead.confirmFixed)),
+      }),
       eq(reports.id, id),
     );
     return c.json({ reports: group });
