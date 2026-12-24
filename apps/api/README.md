@@ -46,29 +46,31 @@ tips. Guests have no account and can only read. Routes check this with the middl
 
 An issue group is a lead report plus the reports staff merged into it.
 
-| Route                                        | Who              | What it does                                                        |
-| -------------------------------------------- | ---------------- | ------------------------------------------------------------------- |
-| `GET /api/reports`                           | anyone           | Open reports, newest first                                          |
-| `GET /api/reports/mine`                      | signed in        | Everything you filed or joined                                      |
-| `GET /api/reports/:id`                       | anyone           | One report, with its photos and your answer to "Is it still there?" |
-| `POST /api/reports`                          | signed in        | File a report. The app makes the id, so it can safely send again    |
-| `PATCH /api/reports/:id`                     | its reporter     | Change the description or danger flag                               |
-| `POST /api/reports/:id/join`                 | signed in        | "Looks the same": count yourself in                                 |
-| `POST /api/reports/:id/confirm`              | signed in        | "Is it still there?" `{ value: 'still_there' \| 'fixed' }`          |
-| `POST /api/reports/:id/answer-fix`           | its reporters    | "Is it fixed?" `{ fixed }`; `false` reopens it                      |
-| `PUT /api/reports/:id/photos/:position`      | its reporters    | Add a photo, the JPEG as the body, at position 0, 1 or 2            |
-| `DELETE /api/reports/:id/photos/:photoId`    | its owner, staff | Delete a photo                                                      |
-| `PUT /api/reports/:id/thumbnail`             | its reporter     | Set the small copy of their first photo, once that's uploaded       |
-| `GET /photos/:key`                           | anyone           | A photo or thumbnail                                                |
-| `GET /api/staff/reports`                     | staff            | Every report, with the staff fields                                 |
-| `POST /api/staff/reports/:id/status`         | staff            | `{ status }` for the whole group                                    |
-| `POST /api/staff/reports/:id/severity`       | staff            | `{ severity }`, 1 to 5                                              |
-| `POST /api/staff/reports/:id/note`           | staff            | `{ note }`: an update for everyone who reported it                  |
-| `POST /api/staff/reports/:id/remove`         | staff            | Take it down as invalid, with a `{ reason }`                        |
-| `POST /api/staff/reports/:id/restore`        | staff            | Undo that                                                           |
-| `POST /api/staff/reports/:id/keep-open`      | staff            | "Looks fixed" answers checked, `{ seen }` of them; it isn't fixed   |
-| `GET /api/staff/reports/:id/photos`          | staff            | The photos of the whole group                                       |
-| `POST /api/staff/reports/:id/photos-checked` | staff            | Failed and timed-out photo checks in the group done by eye          |
+| Route                                            | Who              | What it does                                                                           |
+| ------------------------------------------------ | ---------------- | -------------------------------------------------------------------------------------- |
+| `GET /api/reports`                               | anyone           | Open reports, newest first                                                             |
+| `GET /api/reports/mine`                          | signed in        | Everything you filed or joined                                                         |
+| `GET /api/reports/:id`                           | anyone           | One report, with its photos and your answer to "Is it still there?"                    |
+| `POST /api/reports`                              | signed in        | File a report. The app makes the id, so it can safely send again                       |
+| `PATCH /api/reports/:id`                         | its reporter     | Change the description or danger flag                                                  |
+| `POST /api/reports/:id/join`                     | signed in        | "Looks the same": count yourself in                                                    |
+| `POST /api/reports/:id/confirm`                  | signed in        | "Is it still there?" `{ value: 'still_there' \| 'fixed' }`                             |
+| `POST /api/reports/:id/answer-fix`               | its reporters    | "Is it fixed?" `{ fixed }`; `false` reopens it                                         |
+| `PUT /api/reports/:id/photos/:position`          | its reporters    | Add a photo, the JPEG as the body, at position 0, 1 or 2                               |
+| `DELETE /api/reports/:id/photos/:photoId`        | its owner, staff | Delete a photo                                                                         |
+| `PUT /api/reports/:id/thumbnail`                 | its reporter     | Set the small copy of their first photo, once that's uploaded                          |
+| `GET /photos/:key`                               | anyone           | A photo or thumbnail                                                                   |
+| `GET /api/staff/reports`                         | staff            | Every report, with the staff fields                                                    |
+| `POST /api/staff/reports/:id/status`             | staff            | `{ status }` for the whole group                                                       |
+| `POST /api/staff/reports/:id/severity`           | staff            | `{ severity }`, 1 to 5                                                                 |
+| `POST /api/staff/reports/:id/note`               | staff            | `{ note }`: an update for everyone who reported it                                     |
+| `POST /api/staff/reports/:id/remove`             | staff            | Take it down as invalid, with a `{ reason }`                                           |
+| `POST /api/staff/reports/:id/restore`            | staff            | Undo that                                                                              |
+| `POST /api/staff/reports/:id/keep-open`          | staff            | "Looks fixed" answers checked, `{ seen }` of them; it isn't fixed                      |
+| `GET /api/staff/reports/:id/photos`              | staff            | The photos of the whole group                                                          |
+| `POST /api/staff/reports/:id/photos-checked`     | staff            | Failed and timed-out photo checks in the group done by eye                             |
+| `POST /api/staff/reports/:id/duplicate-decision` | staff            | Merge it into a group, or say it's a different problem or a recurrence; see Duplicates |
+| `POST /api/staff/reports/:id/unmerge`            | staff            | Take `{ reportId }` out of the group again                                             |
 
 Errors are JSON: `code` for the app to act on, and a `message` it can show.
 
@@ -90,6 +92,25 @@ when a check failed, or has been pending for more than 5 minutes since `analysis
 `pnpm dev` keeps photos and the queue on your computer, in `.cloudflare/state`. The AI only runs on
 Cloudflare, so photo checks end as `failed`. To run them for real, sign in with
 `pnpm exec cf auth login` and use `pnpm dev:ai`. Cloudflare bills your account for that.
+
+## Duplicates
+
+The dashboard suggests duplicates; the API doesn't. `GET /api/staff/reports` has what it needs for
+that: `imageScores`, how alike a report's first photo is to the most similar one in each group it
+was compared with, and `notDuplicateOf`, the groups staff said it isn't a duplicate of. They're only
+filled in for the reports that can be suggested a match: open, not merged, and not a recurrence.
+
+Staff's decision is `{ groupId, decision, combinedScore }`, where the score is the one they were
+shown and `decision` is one of:
+
+- `confirmed`: merges the report, along with any merged into it, into the group. A resolved report
+  can't be merged, or merged into.
+- `rejected`: they're different problems, so don't suggest it again.
+- `recurrence`: a fixed problem came back.
+
+Each decision is saved in `duplicate_suggestions` for evaluating the suggestions, with the distance,
+days between and photo similarity, which the API works out itself. Unmerging a report puts back the
+status, note, team and verified date it had, and turns the decision into a rejection.
 
 ## Password reset
 
