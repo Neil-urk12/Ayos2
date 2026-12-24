@@ -26,7 +26,10 @@ type Message = {
 
 type Tools = { db: Database; files: Files; ai: Ai };
 
-/** About a minute and a half in all, so that staff hear of a failed check within the 5 minutes. */
+/**
+ * The waits between them add up to 70 seconds, so that staff usually hear of a failed check within
+ * the 5 minutes.
+ */
 const CHECK_ATTEMPTS = 4;
 
 export async function runJobs(messages: readonly Message[], tools: Tools) {
