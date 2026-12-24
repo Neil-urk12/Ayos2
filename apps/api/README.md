@@ -24,6 +24,7 @@ Run from `apps/api`:
 
 ```sh
 pnpm dev           # run locally in the Workers runtime
+pnpm dev:ai        # the same, with real photo checks; see Photos
 pnpm check         # generate the Env types and typecheck
 pnpm lint          # oxlint
 pnpm test          # tests, on a temporary database; no accounts needed
@@ -45,25 +46,47 @@ tips. Guests have no account and can only read. Routes check this with the middl
 
 An issue group is a lead report plus the reports staff merged into it.
 
-| Route                                   | Who           | What it does                                                      |
-| --------------------------------------- | ------------- | ----------------------------------------------------------------- |
-| `GET /api/reports`                      | anyone        | Open reports, newest first                                        |
-| `GET /api/reports/mine`                 | signed in     | Everything you filed or joined                                    |
-| `GET /api/reports/:id`                  | anyone        | One report, with your answer to "Is it still there?"              |
-| `POST /api/reports`                     | signed in     | File a report. The app makes the id, so it can safely send again  |
-| `PATCH /api/reports/:id`                | its reporter  | Change the description or danger flag                             |
-| `POST /api/reports/:id/join`            | signed in     | "Looks the same": count yourself in                               |
-| `POST /api/reports/:id/confirm`         | signed in     | "Is it still there?" `{ value: 'still_there' \| 'fixed' }`        |
-| `POST /api/reports/:id/answer-fix`      | its reporters | "Is it fixed?" `{ fixed }`; `false` reopens it                    |
-| `GET /api/staff/reports`                | staff         | Every report, with the staff fields                               |
-| `POST /api/staff/reports/:id/status`    | staff         | `{ status }` for the whole group                                  |
-| `POST /api/staff/reports/:id/severity`  | staff         | `{ severity }`, 1 to 5                                            |
-| `POST /api/staff/reports/:id/note`      | staff         | `{ note }`: an update for everyone who reported it                |
-| `POST /api/staff/reports/:id/remove`    | staff         | Take it down as invalid, with a `{ reason }`                      |
-| `POST /api/staff/reports/:id/restore`   | staff         | Undo that                                                         |
-| `POST /api/staff/reports/:id/keep-open` | staff         | "Looks fixed" answers checked, `{ seen }` of them; it isn't fixed |
+| Route                                        | Who              | What it does                                                        |
+| -------------------------------------------- | ---------------- | ------------------------------------------------------------------- |
+| `GET /api/reports`                           | anyone           | Open reports, newest first                                          |
+| `GET /api/reports/mine`                      | signed in        | Everything you filed or joined                                      |
+| `GET /api/reports/:id`                       | anyone           | One report, with its photos and your answer to "Is it still there?" |
+| `POST /api/reports`                          | signed in        | File a report. The app makes the id, so it can safely send again    |
+| `PATCH /api/reports/:id`                     | its reporter     | Change the description or danger flag                               |
+| `POST /api/reports/:id/join`                 | signed in        | "Looks the same": count yourself in                                 |
+| `POST /api/reports/:id/confirm`              | signed in        | "Is it still there?" `{ value: 'still_there' \| 'fixed' }`          |
+| `POST /api/reports/:id/answer-fix`           | its reporters    | "Is it fixed?" `{ fixed }`; `false` reopens it                      |
+| `PUT /api/reports/:id/photos/:position`      | its reporters    | Add a photo, the JPEG as the body, at position 0, 1 or 2            |
+| `DELETE /api/reports/:id/photos/:photoId`    | its owner, staff | Delete a photo                                                      |
+| `PUT /api/reports/:id/thumbnail`             | its reporter     | Set the small copy of their first photo, the JPEG as the body       |
+| `GET /photos/:key`                           | anyone           | A photo or thumbnail                                                |
+| `GET /api/staff/reports`                     | staff            | Every report, with the staff fields                                 |
+| `POST /api/staff/reports/:id/status`         | staff            | `{ status }` for the whole group                                    |
+| `POST /api/staff/reports/:id/severity`       | staff            | `{ severity }`, 1 to 5                                              |
+| `POST /api/staff/reports/:id/note`           | staff            | `{ note }`: an update for everyone who reported it                  |
+| `POST /api/staff/reports/:id/remove`         | staff            | Take it down as invalid, with a `{ reason }`                        |
+| `POST /api/staff/reports/:id/restore`        | staff            | Undo that                                                           |
+| `POST /api/staff/reports/:id/keep-open`      | staff            | "Looks fixed" answers checked, `{ seen }` of them; it isn't fixed   |
+| `GET /api/staff/reports/:id/photos`          | staff            | The photos of the whole group                                       |
+| `POST /api/staff/reports/:id/photos-checked` | staff            | Failed and timed-out photo checks in the group done by eye          |
 
 Errors are JSON: `code` for the app to act on, and a `message` it can show.
+
+## Photos
+
+Photos are at most 675,000 bytes and thumbnails 45,000, which is what the app already shrinks them
+to. The files are in a private R2 bucket under random names. `GET /photos/:key` serves them without
+signing in, so anyone who has a photo's URL can open it.
+
+The reporter's first photo starts the photo check (FR-15): a queue job compares it with the photos
+of nearby issue groups, using EmbeddingGemma 2 on Workers AI. `analysisStatus` on the report says
+how it went. It's `pending` until the check is `done`, or `failed` after 4 tries in about a minute;
+`analysisError` then says why. The dashboard asks staff to look at the photos themselves when a
+check failed, or has been pending for more than 5 minutes since `analysisUpdatedAt`.
+
+`pnpm dev` keeps photos and the queue on your computer, in `.cloudflare/state`. The AI only runs on
+Cloudflare, so photo checks end as `failed`. To run them for real, sign in with
+`pnpm exec cf auth login` and use `pnpm dev:ai`. Cloudflare bills your account for that.
 
 ## Password reset
 
@@ -80,6 +103,8 @@ Use a separate Turso database for production. Put every value from `.env.example
 pnpm db:migrate:prod   # create the tables
 pnpm seed:prod         # add the safety tips and default priority settings
 pnpm exec cf auth login
+pnpm exec cf r2 buckets create --name ayos-photos --location-hint apac
+pnpm exec cf queues create --queue-name ayos-jobs
 pnpm exec cf deploy --secrets-file .env.production
 ```
 
@@ -97,6 +122,9 @@ For later deploys, run `pnpm db:migrate:prod` first if there are new migrations,
 The dashboard and the API must share a site, or browsers won't send the sign-in cookie: either both
 on the same account's `workers.dev`, or both under one domain of your own. A dashboard on Firebase
 Hosting can't sign in to a deployed API.
+
+Leave the bucket private, without an `r2.dev` address or a domain of its own: the API is what makes
+sure a photo can only be shown as an image.
 
 Use the Workers Paid plan. Hashing a password takes around 100 ms of CPU, and the free plan stops
 a request at 10 ms.
