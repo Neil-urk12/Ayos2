@@ -5,6 +5,7 @@ import { POLL_MS } from '#lib/poll.ts';
 import {
 	account,
 	fakeApi,
+	fakeReload,
 	fakeTab,
 	json,
 	reportJson,
@@ -349,6 +350,27 @@ describe('what the page shows after a change', () => {
 		expect(matches()).not.toContain('B A');
 	});
 
+	it('is loaded again for a report that’s back in review, for its possible duplicates', async () => {
+		const removed = { ...C, status: 'removed' as const, imageScores: {}, notDuplicateOf: [] };
+		api.answers[LIST] = list(removed, B, A);
+		await vi.advanceTimersByTimeAsync(POLL_MS);
+		api.answers[at('C/restore')] = changed(C);
+		api.answers[LIST] = list(...LISTED);
+		await queue.restoreIssue('C');
+		await settle();
+		expect(reports.byId('C')).toMatchObject({ imageScores: { A: 0.9 }, notDuplicateOf: ['A'] });
+	});
+
+	it('is loaded again if a colleague had unmerged a report, which isn’t counted', async () => {
+		const removed = { status: 'removed', statusNote: 'Spam' } as const;
+		api.answers[at('A/remove')] = changed({ ...A, ...removed });
+		api.answers[LIST] = list(C, { ...B, mergedInto: null }, { ...A, ...removed });
+		await queue.removeIssue('A', 'Spam');
+		expect(queue.feedback).toMatch(/^Removed A\. /);
+		await settle();
+		expect(queue.filteredItems.map((i) => i.id)).toContain('B');
+	});
+
 	it('is right when changes to two issues are answered out of order', async () => {
 		const [first, second] = [Promise.withResolvers<Response>(), Promise.withResolvers<Response>()];
 		api.answers[at('A/status')] = first.promise;
@@ -394,6 +416,21 @@ describe('what the page shows after a change', () => {
 		expect(queue.feedback).toBeNull();
 	});
 
+	it('keeps what it said when they open another issue while a change is being saved', async () => {
+		const saved = Promise.withResolvers<Response>();
+		api.answers[at('A/status')] = saved.promise;
+		const acting = queue.setStatus('A', 'Resolved');
+		api.answers[at('C/severity')] = refused('Oops.');
+		await queue.setSeverity('C', '1 · Low: intermittent');
+		queue.openIssue('A');
+		saved.resolve(changed(resolvedA, resolvedB));
+		await acting;
+		expect(queue.feedback?.split('\n')).toEqual([
+			'Couldn’t save the severity of C: Oops.',
+			'Status set to Resolved on A.'
+		]);
+	});
+
 	it('leaves the page alone when they signed out before the answer', async () => {
 		const saved = Promise.withResolvers<Response>();
 		api.answers[at('A/status')] = saved.promise;
@@ -404,6 +441,32 @@ describe('what the page shows after a change', () => {
 		await acting;
 		expect(reports.docs).toEqual([]);
 	});
+
+	it('is right when they signed out and in again before the answer', async () => {
+		const saved = Promise.withResolvers<Response>();
+		api.answers[at('A/remove')] = saved.promise;
+		const acting = queue.removeIssue('A', 'Spam');
+		stop();
+		reports.stop();
+		stop = reports.start();
+		await settle();
+		const removed = { status: 'removed', statusNote: 'Spam' } as const;
+		saved.resolve(changed({ ...A, ...removed }, { ...B, ...removed }));
+		await acting;
+		expect(queue.feedback).toMatch(/^Removed A and its 1 merged report\. /);
+		expect(issue('A').status).toBe('Removed');
+	});
+
+	it.each(['resolved', 'removed'] as const)(
+		'doesn’t say an issue is open that’s %s',
+		async (status) => {
+			api.answers[at('A/keep-open')] = changed({ ...A, status }, { ...B, status });
+			await queue.dismissLooksFixed('A');
+			expect(queue.feedback).toBe(
+				`A had already been ${status}, so it isn’t open. Change its status to open it again.`
+			);
+		}
+	);
 });
 
 describe('an update to residents', () => {
@@ -422,6 +485,25 @@ describe('an update to residents', () => {
 		api.answers[LIST] = list(C, B, { ...A, statusNote: 'Fixed now' });
 		await vi.advanceTimersByTimeAsync(POLL_MS);
 		expect(issue('A').residentUpdate).toBe('Fixed now');
+	});
+
+	it('makes way for a colleague’s next one if it was sent without an answer', async () => {
+		queue.setDraft('A', 'Fixed by Friday ');
+		api.answers[at('A/note')] = unreachable;
+		api.answers[LIST] = list(C, B, { ...A, statusNote: 'Fixed by Friday' });
+		await queue.sendUpdate('A');
+		await settle();
+		api.answers[LIST] = list(C, B, { ...A, statusNote: 'Postponed' });
+		await vi.advanceTimersByTimeAsync(POLL_MS);
+		expect(issue('A')).toMatchObject({ residentUpdate: 'Postponed', unsentUpdate: null });
+	});
+
+	it('keeps a space they just typed when a list comes in', async () => {
+		queue.setDraft('A', 'Crew on the way ');
+		api.answers[LIST] = list(B, A);
+		await vi.advanceTimersByTimeAsync(POLL_MS);
+		expect(reports.docs).toHaveLength(2);
+		expect(issue('A').residentUpdate).toBe('Crew on the way ');
 	});
 
 	it('keeps what they went on writing while it was being sent', async () => {
@@ -500,8 +582,7 @@ describe('who makes the change', () => {
 	});
 
 	it('starts over when someone else signed in from another tab', async () => {
-		const reload = vi.fn();
-		vi.stubGlobal('location', { reload });
+		const reload = fakeReload();
 		api.answers['GET /api/me'] = json({ ...account('staff'), id: 'u2' });
 		const message = 'Someone else signed in from this browser, so nothing was changed.';
 		api.answers[at('A/status')] = refused(message, 'OTHER_USER');

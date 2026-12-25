@@ -18,6 +18,19 @@ export function fakeTab() {
 	};
 }
 
+/** Whether the page starts over, and what it keeps for when it does. */
+export function fakeReload() {
+	const reload = vi.fn();
+	const kept = new Map<string, string>();
+	vi.stubGlobal('location', { reload });
+	vi.stubGlobal('sessionStorage', {
+		getItem: (key: string) => kept.get(key) ?? null,
+		setItem: (key: string, value: string) => kept.set(key, value),
+		removeItem: (key: string) => kept.delete(key)
+	});
+	return reload;
+}
+
 type Answer = Response | Promise<Response> | (() => Response | Promise<Response>);
 
 export const json = (body: unknown, status = 200) => Response.json(body, { status });

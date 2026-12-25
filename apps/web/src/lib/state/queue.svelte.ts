@@ -288,7 +288,7 @@ class QueueState {
 	});
 
 	openIssue(id: string) {
-		this.feedback = null;
+		this.#clearFeedback();
 		this.selectedIssueId = id;
 	}
 
@@ -359,6 +359,15 @@ class QueueState {
 		delete this.drafts[issueId];
 	}
 
+	/**
+	 * An update can have been sent without an answer that says so. Once the list has it, it isn't a
+	 * draft any more: it would hide the next one that a colleague sends.
+	 */
+	discardSentDrafts() {
+		for (const { id, statusNote } of reports.docs)
+			if (this.drafts[id]?.text === statusNote) this.discardDraft(id);
+	}
+
 	/** Splits a merged report back out into its own group. */
 	async unmergeReport(issueId: string, reportCode: string) {
 		const saving: Saving = { action: 'unmerge', reportId: reportCode };
@@ -392,7 +401,8 @@ class QueueState {
 			);
 			return true;
 		}
-		const merged = reports.childrenOf(issueId).length;
+		// Not one that a colleague unmerged meanwhile, which stays in the group until the next list.
+		const merged = reports.childrenOf(issueId).filter((d) => d.status === 'removed').length;
 		const withMerged = merged
 			? ` and its ${merged} merged ${merged === 1 ? 'report' : 'reports'}`
 			: '';
@@ -415,8 +425,15 @@ class QueueState {
 	async dismissLooksFixed(issueId: string) {
 		const seen = reports.byId(issueId)?.confirmFixed;
 		if (seen === undefined) return;
-		if (await this.#save(issueId, { action: 'keep-open' }, `keep ${issueId} open`, { seen }))
-			this.#say(`Kept ${issueId} open; the “Looks fixed” answers are marked as reviewed.`);
+		if (!(await this.#save(issueId, { action: 'keep-open' }, `keep ${issueId} open`, { seen })))
+			return;
+		// A colleague may have closed it before this page showed that. The API leaves the status alone.
+		const status = this.items.find((i) => i.id === issueId)?.status;
+		this.#say(
+			status === 'Resolved' || status === 'Removed'
+				? `${issueId} had already been ${status.toLowerCase()}, so it isn’t open. Change its status to open it again.`
+				: `Kept ${issueId} open; the “Looks fixed” answers are marked as reviewed.`
+		);
 	}
 
 	/** Clears "Needs manual check": staff looked at the group's flagged photos themselves. */
@@ -430,18 +447,19 @@ class QueueState {
 	async sendUpdate(issueId: string) {
 		const issue = this.items.find((i) => i.id === issueId);
 		if (!issue) return;
-		const text = issue.residentUpdate;
-		const note = text.trim();
+		const note = issue.residentUpdate.trim();
 		if (!note) {
 			this.#clearFeedback();
 			this.#say('Write an update before sending it.');
 			return;
 		}
+		// Exactly what residents will see, so it can be told apart from what's written after it.
+		this.setDraft(issueId, note);
 		const what = `send the update on ${issueId}`;
 		if (!(await this.#save(issueId, { action: 'note' }, what, { note }))) return;
 		// They may have gone on writing meanwhile. That's the start of another update.
 		const draft = this.drafts[issueId];
-		if (draft?.text === text) this.discardDraft(issueId);
+		if (draft?.text === note) this.discardDraft(issueId);
 		else if (draft) draft.over = note;
 		this.#say(`Update sent to all ${issue.reports} reporters on ${issue.groupCode}.`);
 	}
@@ -476,6 +494,7 @@ class QueueState {
 }
 
 export const queue = new QueueState();
+reports.onList = () => queue.discardSentDrafts();
 
 export type PriorityTier = 'Critical' | 'High' | 'Medium' | 'Low';
 
