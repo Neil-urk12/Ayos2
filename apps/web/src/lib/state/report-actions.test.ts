@@ -520,6 +520,22 @@ describe('an update to residents', () => {
 		});
 	});
 
+	it('isn’t sent if it hasn’t changed, as nobody would be told', async () => {
+		await queue.sendUpdate('A');
+		queue.setDraft('A', 'Crew on the way ');
+		await queue.sendUpdate('A');
+		expect(queue.feedback).toBe('This update on A was already sent, so it wasn’t sent again.');
+		expect(api.count(at('A/note'))).toBe(0);
+	});
+
+	it('is sent unchanged if a merged report has another one', async () => {
+		api.answers[LIST] = list(C, { ...B, statusNote: 'Thanks' }, A);
+		await vi.advanceTimersByTimeAsync(POLL_MS);
+		api.answers[at('A/note')] = changed(A, B);
+		await queue.sendUpdate('A');
+		expect(queue.feedback).toBe('Update sent to all 3 reporters on A.');
+	});
+
 	it('needs text', async () => {
 		queue.setDraft('A', '  ');
 		await queue.sendUpdate('A');
