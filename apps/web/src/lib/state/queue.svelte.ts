@@ -348,7 +348,12 @@ class QueueState {
 		const what = `update the status of ${issueId}`;
 		const body = { status: statusCodes[label], removed: this.#showsRemoved(issueId) };
 		if (await this.#save(issueId, { action: 'status' }, what, body))
-			this.#say(`Status set to ${label} on ${issueId}.`);
+			// It may have been removed after they opened the menu, which stays open when a list comes in.
+			this.#say(
+				body.removed
+					? `Restored ${issueId} and set its status to ${label}.`
+					: `Status set to ${label} on ${issueId}.`
+			);
 	}
 
 	async setSeverity(issueId: string, option: string) {
