@@ -342,10 +342,11 @@
 					</button>
 				</div>
 			{/if}
+			<!-- Not `disabled`, which would take the keyboard focus away. It does nothing while saving. -->
 			<button
 				type="button"
 				class="btn-primary-full"
-				disabled={Boolean(saving)}
+				aria-disabled={Boolean(saving)}
 				onclick={() => queue.sendUpdate(issue.id)}
 			>
 				{saving?.action === 'note' ? 'Sending…' : `Send to all ${issue.reports} reporters`}
@@ -401,6 +402,7 @@
 	}
 
 	button:disabled,
+	button[aria-disabled='true'],
 	select:disabled {
 		opacity: 0.6;
 		cursor: not-allowed;
