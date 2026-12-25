@@ -21,7 +21,7 @@ import type { Database } from '../db/client.ts';
 import { imageScores, notDuplicateOf, reports, user } from '../db/schema.ts';
 import { ANALYSIS_TIMEOUT_MS, openStatuses } from '../domain.ts';
 import { inGroup, requireLead } from '../groups.ts';
-import { jsonBody } from '../http.ts';
+import { ApiError, jsonBody } from '../http.ts';
 import { announce } from '../notifications.ts';
 import { requireStaff } from '../permissions.ts';
 import { listPhotos, photoUrl, withThumbnail } from '../photos.ts';
@@ -37,7 +37,7 @@ type Report = typeof reports.$inferSelect;
  * Updates a group in one statement, since each one is a round trip made while holding the
  * database's write lock. In `changes`, columns read as they were before the update. Tells the people
  * who reported it, and returns every report in the group, so the dashboard can show the result
- * without loading everything again.
+ * without loading everything again. `changes` can refuse the change by throwing.
  */
 async function updateGroup(
   c: Context<AppEnv>,
@@ -111,6 +111,33 @@ async function loadRejected(db: Database) {
 const wasRemoved = sql`${reports.status} = 'removed'`;
 const noteBeforeRemoval = sql`json_extract(${reports.preRemoval}, '$.statusNote')`;
 
+/**
+ * Whether the page showed the report as removed. A caller that leaves it out can't change a removed
+ * one by accident.
+ */
+const removed = z.boolean().default(false);
+
+/**
+ * Refuses a change from a page that doesn't show yet that a colleague removed or restored the report:
+ * a status would undo the removal, and an update would take the place of the reason for it.
+ */
+function requireSeen({ id, status }: Report, removed: boolean) {
+  if (status === 'removed' && !removed) {
+    throw new ApiError(
+      409,
+      'REMOVED',
+      `${id} has been removed. Restore it first if it’s still a problem.`,
+    );
+  }
+  if (status !== 'removed' && removed) {
+    throw new ApiError(
+      409,
+      'NOT_REMOVED',
+      `${id} isn’t removed any more. Check it before you try again.`,
+    );
+  }
+}
+
 const note = z.string().trim().max(2000, 'Use at most 2,000 characters.');
 
 export const staffReportRoutes = new Hono<AppEnv>()
@@ -152,32 +179,35 @@ export const staffReportRoutes = new Hono<AppEnv>()
 
   .post(
     '/:id/status',
-    jsonBody(z.strictObject({ status: z.enum([...openStatuses, 'resolved']) })),
+    jsonBody(z.strictObject({ status: z.enum([...openStatuses, 'resolved']), removed })),
     async (c) => {
-      const { status } = c.req.valid('json');
+      const { status, removed } = c.req.valid('json');
       const now = new Date();
       const resolved = status === 'resolved';
-      const group = await updateGroup(c, c.req.param('id'), (lead) => ({
-        status,
-        // Leaving 'removed' puts back the note from before, or residents would get the reason for
-        // the removal as the latest update.
-        statusNote: sql`case when ${wasRemoved} then ${noteBeforeRemoval} else ${reports.statusNote} end`,
-        preRemoval: null,
-        removedBy: null,
-        // Reports merged into an already verified group weren't verified now.
-        ...(status !== 'received' &&
-          !lead.verifiedAt && {
-            verifiedAt: sql`coalesce(${reports.verifiedAt}, ${now.getTime()})`,
+      const group = await updateGroup(c, c.req.param('id'), (lead) => {
+        requireSeen(lead, removed);
+        return {
+          status,
+          // Leaving 'removed' puts back the note from before, or residents would get the reason for
+          // the removal as the latest update.
+          statusNote: sql`case when ${wasRemoved} then ${noteBeforeRemoval} else ${reports.statusNote} end`,
+          preRemoval: null,
+          removedBy: null,
+          // Reports merged into an already verified group weren't verified now.
+          ...(status !== 'received' &&
+            !lead.verifiedAt && {
+              verifiedAt: sql`coalesce(${reports.verifiedAt}, ${now.getTime()})`,
+            }),
+          // The app asks the people who reported it "LGU marked this fixed. Is it?"
+          awaitingConfirmation: resolved,
+          resolvedAt: resolved ? now : null,
+          // Resolving answers the residents' "Looks fixed", so those count as reviewed. Only the lead's:
+          // staff aren't shown the ones a merged report got before the merge.
+          ...(resolved && {
+            fixReviewedCount: sql`case when ${reports.id} = ${lead.id} then ${reports.confirmFixed} else ${reports.fixReviewedCount} end`,
           }),
-        // The app asks the people who reported it "LGU marked this fixed. Is it?"
-        awaitingConfirmation: resolved,
-        resolvedAt: resolved ? now : null,
-        // Resolving answers the residents' "Looks fixed", so those count as reviewed. Only the lead's:
-        // staff aren't shown the ones a merged report got before the merge.
-        ...(resolved && {
-          fixReviewedCount: sql`case when ${reports.id} = ${lead.id} then ${reports.confirmFixed} else ${reports.fixReviewedCount} end`,
-        }),
-      }));
+        };
+      });
       return c.json({ reports: group.map((report) => withThumbnail(c, report)) });
     },
   )
@@ -194,13 +224,16 @@ export const staffReportRoutes = new Hono<AppEnv>()
     },
   )
 
-  /** Posts an update to everyone who reported the issue. */
+  /** Posts an update to everyone who reported the issue, or changes why it was removed. */
   .post(
     '/:id/note',
-    jsonBody(z.strictObject({ note: note.min(1, 'Write an update before sending it.') })),
+    jsonBody(z.strictObject({ note: note.min(1, 'Write an update before sending it.'), removed })),
     async (c) => {
-      const { note: statusNote } = c.req.valid('json');
-      const group = await updateGroup(c, c.req.param('id'), () => ({ statusNote }));
+      const { note: statusNote, removed } = c.req.valid('json');
+      const group = await updateGroup(c, c.req.param('id'), (lead) => {
+        requireSeen(lead, removed);
+        return { statusNote };
+      });
       return c.json({ reports: group.map((report) => withThumbnail(c, report)) });
     },
   )

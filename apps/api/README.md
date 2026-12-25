@@ -74,6 +74,10 @@ An issue group is a lead report plus the reports staff merged into it.
 
 Errors are JSON: `code` for the app to act on, and a `message` it can show.
 
+A status change reopens a removed report, and an update to one takes the place of the reason for the
+removal. So both take `removed: true` if the page shows the report as removed. If it was removed or
+restored meanwhile, the API answers 409 `REMOVED` or `NOT_REMOVED` and changes nothing.
+
 Any request can have an `X-Expected-User` header with the id of the person the page thinks is signed
 in, from `/api/me`. If the session is someone else's, the API answers 409 `OTHER_USER` and does
 nothing. The dashboard sends it with every change, because browser tabs share the sign-in cookie: a
