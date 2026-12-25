@@ -36,6 +36,16 @@ interface Account {
 
 const isStaff = (account: Account) => account.role === 'staff' || account.role === 'admin';
 
+/** Where a page that starts over leaves what the next one should say. */
+const RELOAD_MESSAGE = 'ayos.reload-message';
+
+/** What the page before this one left to say, once. */
+export function takeReloadMessage() {
+	const message = sessionStorage.getItem(RELOAD_MESSAGE);
+	sessionStorage.removeItem(RELOAD_MESSAGE);
+	return message;
+}
+
 /** How long to wait before asking again who is signed in, when the API can't be reached. */
 const RETRY_MS = 5_000;
 
@@ -140,17 +150,22 @@ class StaffAuth {
 				else if (error.code === 'FORBIDDEN' || error.code === 'OTHER_USER') {
 					// Their role changed, or it takes an admin, or someone else is signed in now.
 					const account = await api<Account>('/api/me').catch(() => null);
-					if (account && session === this.#session) await this.#enter(account);
+					if (account && session === this.#session)
+						await this.#enter(account, error.code === 'OTHER_USER' ? error.message : undefined);
 				}
 			}
 			throw error;
 		}
 	}
 
-	async #enter(account: Account) {
+	/** `lost` is what to say about a change that wasn't saved because someone else signed in. */
+	async #enter(account: Account, lost?: string) {
 		if (isStaff(account)) {
 			// Starting over is the simplest way to leave nothing of the other person's behind.
-			if (this.#lastId && this.#lastId !== account.id) return location.reload();
+			if (this.#lastId && this.#lastId !== account.id) {
+				if (lost) sessionStorage.setItem(RELOAD_MESSAGE, lost);
+				return location.reload();
+			}
 			this.#lastId = account.id;
 			if (!this.user) this.#session += 1;
 			this.user = account;
