@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { reportJson } from '#lib/testing/browser.ts';
 import { duplicates, findSuggestions } from './duplicates.svelte.ts';
-import { DAY_MS, NOT_SAVED, reports, toReportDoc, type ReportDoc } from './reports.svelte.ts';
+import { queue } from './queue.svelte.ts';
+import { DAY_MS, reports, toReportDoc, type ReportDoc } from './reports.svelte.ts';
 import { DEFAULT_SETTINGS, settings } from './settings.svelte.ts';
 
 vi.mock('$app/env/public', () => ({ PUBLIC_API_URL: '' }));
@@ -149,16 +150,35 @@ describe('going through the suggestions', () => {
 		reports.docs = reports.docs.map((d) => (d.id === 'R1' ? { ...d, recurrenceOf: 'G' } : d));
 		expect(shown()).toBe('R3 1 of 1');
 		await duplicates.resolve('skipped');
-		expect(duplicates.lastActionMessage).toBe('Skipped R3 for now.');
+		expect(queue.feedback).toBe('Skipped R3 for now.');
 		expect(shown()).toBe('undefined 0 of 0');
 	});
 
-	it.each(['merged', 'rejected', 'recurrence'] as const)(
-		'says that “%s” wasn’t saved, and keeps the suggestion',
-		async (decision) => {
-			await duplicates.resolve(decision);
-			expect(duplicates.lastActionMessage).toBe(NOT_SAVED);
-			expect(shown()).toBe('R3 1 of 3');
-		}
-	);
+	it('keeps showing the same group when another one matches better meanwhile', async () => {
+		const pair = () => {
+			show();
+			return duplicates.current?.id;
+		};
+		expect(pair()).toBe('R3->G');
+		duplicates.activePhotoIndex = 2;
+		const closer = report('H', 10 * DAY_MS, { status: 'resolved' });
+		const compared = { imageScores: { G: 0.5, H: 0.9, R2: 0, R3: 0 } };
+		reports.docs = reports.docs
+			.map((d) => (d.id === 'R3' || d.id === 'R1' ? { ...d, ...compared } : d))
+			.concat(closer);
+		expect(duplicates.suggestions[0].id).toBe('R3->H');
+		expect(pair()).toBe('R3->G');
+		expect(duplicates.current?.metrics.imageSimilarity).toBe(0.5);
+		expect(duplicates.activePhotoIndex).toBe(2);
+
+		// Then the other one, from its first photo.
+		await duplicates.resolve('skipped');
+		expect([pair(), duplicates.activePhotoIndex]).toEqual(['R3->H', 0]);
+		// Another report starts with its best match.
+		duplicates.previous();
+		expect(pair()).toBe('R1->H');
+		// It can't stay when the group is gone.
+		reports.docs = reports.docs.filter((d) => d.id !== 'H');
+		expect(pair()).toBe('R1->G');
+	});
 });

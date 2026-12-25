@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { POLL_MS } from '#lib/poll.ts';
 import { fakeApi, fakeTab, json, unreachable } from '#lib/testing/browser.ts';
-import { NOT_SAVED } from './reports.svelte.ts';
 import { DEFAULT_SETTINGS } from './settings.svelte.ts';
 
 vi.mock('$app/env/public', () => ({ PUBLIC_API_URL: '' }));
@@ -18,6 +17,7 @@ const saved = (criticalThreshold: number, updatedAt: string) => ({
 
 let settings: (typeof import('./settings.svelte.ts'))['settings'];
 let weights: (typeof import('./weights.svelte.ts'))['weights'];
+let NOT_SAVED: string;
 let api: ReturnType<typeof fakeApi>;
 let stop = () => {};
 
@@ -26,7 +26,7 @@ beforeEach(async () => {
 	vi.spyOn(console, 'warn').mockImplementation(() => {});
 	vi.resetModules();
 	({ settings } = await import('./settings.svelte.ts'));
-	({ weights } = await import('./weights.svelte.ts'));
+	({ weights, NOT_SAVED } = await import('./weights.svelte.ts'));
 	fakeTab();
 	api = fakeApi({ [SETTINGS]: json(saved(70, '2026-11-01T00:00:00.000Z')) });
 });

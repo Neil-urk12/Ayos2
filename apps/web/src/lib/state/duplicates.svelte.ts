@@ -1,13 +1,13 @@
 import { SvelteSet } from 'svelte/reactivity';
 
 import { photos } from './photos.svelte.ts';
+import { queue } from './queue.svelte.ts';
 import {
 	categoryLabels,
 	DAY_MS,
 	formatDay,
 	formatDayTime,
 	manualCheckReason,
-	NOT_SAVED,
 	reportDistance,
 	reports,
 	statusLabels,
@@ -16,7 +16,7 @@ import {
 } from './reports.svelte.ts';
 import { settings } from './settings.svelte.ts';
 
-export type DuplicateDecision = 'merged' | 'rejected' | 'recurrence' | 'skipped';
+export type DuplicateDecision = 'confirmed' | 'rejected' | 'recurrence' | 'skipped';
 
 export interface DuplicateSuggestion {
 	id: string;
@@ -199,16 +199,17 @@ export function findSuggestions(
 }
 
 class DuplicateReviewState {
-	/** Suggestions skipped this session, as "reportId->groupId". */
+	/** Suggestions skipped or decided on since the page was loaded, as "reportId->groupId". */
 	skipped = new SvelteSet<string>();
 	activePhotoIndex = $state(0);
-	lastActionMessage = $state<string | null>(null);
 
 	suggestions = $derived(findSuggestions(reports.docs, this.skipped));
 	totalCount = $derived(this.suggestions.length);
 
 	/** The report under review. The list can change while staff look at it, and it must stay put. */
 	#reportId = $state<string | null>(null);
+	/** The group it's shown with. */
+	#groupId = $state<string | null>(null);
 	/** Where it was in the list, to go on with the next one when it drops out. */
 	#lastIndex = $state(0);
 	currentIndex = $derived.by(() => {
@@ -216,13 +217,36 @@ class DuplicateReviewState {
 		if (index >= 0) return index;
 		return this.#lastIndex < this.totalCount ? this.#lastIndex : 0;
 	});
-	current = $derived<DuplicateSuggestion | undefined>(this.suggestions[this.currentIndex]);
+	current = $derived.by((): DuplicateSuggestion | undefined => {
+		const best = this.suggestions[this.currentIndex];
+		const [reportId, groupId] = [this.#reportId, this.#groupId];
+		if (best?.newReport.code !== reportId || best?.existingGroup.code === groupId) return best;
+		// Another group matches better now, say because the photos have been compared. Staff are still
+		// looking at this one, and could merge it into the wrong group if it changed under their hands.
+		const pair = reports.docs.filter((d) => d.id === reportId || d.id === groupId);
+		return findSuggestions(pair, this.skipped).find((s) => s.newReport.code === reportId) ?? best;
+	});
 	displayNumber = $derived(this.totalCount === 0 ? 0 : this.currentIndex + 1);
+
+	/** Whether a change to one of the two groups is being saved. Deciding has to wait for it. */
+	saving = $derived(
+		[this.current?.newReport.code, this.current?.existingGroup.code].some(
+			(id) => id && queue.saving[id]
+		)
+	);
 
 	/** Stays on the suggestion at `index`. The page calls it with the one it's showing. */
 	show(index: number) {
 		this.#lastIndex = index;
-		this.#reportId = this.suggestions[index]?.newReport.code ?? null;
+		const reportId = this.suggestions[index]?.newReport.code ?? null;
+		if (reportId !== this.#reportId) {
+			this.#reportId = reportId;
+			this.#groupId = null;
+		}
+		const groupId = this.current?.existingGroup.code ?? null;
+		if (groupId === this.#groupId) return;
+		this.#groupId = groupId;
+		this.activePhotoIndex = 0;
 	}
 
 	/** "Oldest waiting 6 h" for the queue KPI, or null when nothing is waiting. */
@@ -242,26 +266,26 @@ class DuplicateReviewState {
 
 	previous() {
 		if (this.totalCount <= 1) return;
-		this.activePhotoIndex = 0;
 		this.show((this.currentIndex - 1 + this.totalCount) % this.totalCount);
 	}
 
-	/**
-	 * Skipping only hides the suggestion until the page is reloaded. The other decisions don't reach
-	 * the API yet: POST /api/staff/reports/{new report}/duplicate-decision, { groupId, decision,
-	 * combinedScore }, where 'merged' is 'confirmed'. It checks what changed meanwhile, keeps the
-	 * evidence, and answers with the reports it changed; see the note in queue.svelte.ts.
-	 */
+	/** Skipping only hides the suggestion until the page is reloaded. The others are saved. */
 	async resolve(decision: DuplicateDecision) {
 		const target = this.current;
-		if (!target) return;
-		if (decision === 'skipped') {
-			this.activePhotoIndex = 0;
-			this.skipped.add(target.id);
-			this.lastActionMessage = `Skipped ${target.newReport.code} for now.`;
-			return;
+		if (!target || this.saving) return;
+		const [reportId, groupId] = [target.newReport.code, target.existingGroup.code];
+		if (decision === 'skipped') queue.tell(`Skipped ${reportId} for now.`);
+		else {
+			const saved = await queue.decideDuplicate(
+				reportId,
+				groupId,
+				decision,
+				target.metrics.combinedScore
+			);
+			if (!saved) return;
 		}
-		this.lastActionMessage = NOT_SAVED;
+		// Also after saving: that it isn't a duplicate only shows in the next list that's loaded.
+		this.skipped.add(target.id);
 	}
 }
 

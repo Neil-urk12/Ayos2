@@ -81,9 +81,12 @@ export interface Saving {
 		| 'restore'
 		| 'keep-open'
 		| 'photos-checked'
-		| 'unmerge';
+		| 'unmerge'
+		| 'duplicate-decision';
 	/** The report being unmerged. */
 	reportId?: string;
+	/** The other group that's changing: the one a report may be a duplicate of. */
+	groupId?: string;
 }
 
 /** The staff severity dropdown's options, by severity. */
@@ -306,19 +309,26 @@ class QueueState {
 		if (Object.keys(this.saving).length === 0) this.feedback = null;
 	}
 
+	/** Says something that isn't about a change, or why there wasn't one. */
+	tell(text: string) {
+		this.#clearFeedback();
+		this.#say(text);
+	}
+
 	#say(text: string) {
 		this.feedback = this.feedback ? `${this.feedback}\n${text}` : text;
 	}
 
 	/**
 	 * Saves a change to every report in the group, and returns whether it's certain that it worked. If
-	 * not, it says so; `what` completes "Couldn’t …" there. Ignored while the group has another change
-	 * being saved, such as the first of two clicks.
+	 * not, it says so; `what` completes "Couldn’t …" there. Ignored while the group, or the other one
+	 * that changes, has another change being saved, such as the first of two clicks.
 	 */
 	async #save(issueId: string, saving: Saving, what: string, body?: unknown) {
-		if (this.saving[issueId]) return false;
+		const groups = saving.groupId ? [issueId, saving.groupId] : [issueId];
+		if (groups.some((id) => this.saving[id])) return false;
 		this.#clearFeedback();
-		this.saving[issueId] = saving;
+		for (const id of groups) this.saving[id] = saving;
 		try {
 			await reports.change(issueId, saving.action, body);
 			return true;
@@ -327,7 +337,7 @@ class QueueState {
 			this.#say(failureText(what, error));
 			return false;
 		} finally {
-			delete this.saving[issueId];
+			for (const id of groups) delete this.saving[id];
 		}
 	}
 
@@ -400,6 +410,34 @@ class QueueState {
 	}
 
 	/**
+	 * Saves what staff decided about a report that may be a duplicate of the group. `combinedScore` is
+	 * the one they were shown. Returns whether it's certain that it was saved.
+	 */
+	async decideDuplicate(
+		reportId: string,
+		groupId: string,
+		decision: 'confirmed' | 'rejected' | 'recurrence',
+		combinedScore: number
+	) {
+		const [what, done] = {
+			confirmed: [`merge ${reportId} into ${groupId}`, `Merged ${reportId} into ${groupId}.`],
+			rejected: [
+				`mark ${reportId} as not a duplicate of ${groupId}`,
+				`Marked ${reportId} as not a duplicate of ${groupId}.`
+			],
+			recurrence: [
+				`flag ${reportId} as a recurrence of ${groupId}`,
+				`Flagged ${reportId} as a recurrence of ${groupId}.`
+			]
+		}[decision];
+		const saving: Saving = { action: 'duplicate-decision', groupId };
+		const body = { groupId, decision, combinedScore };
+		if (!(await this.#save(reportId, saving, what, body))) return false;
+		this.#say(done);
+		return true;
+	}
+
+	/**
 	 * Removes an invalid issue group (FR-20): every report in it becomes 'removed', which takes it
 	 * off the mobile map, list and similar-issue check, and out of the queue and duplicate review.
 	 * The reason is posted as the status note, so reporters are told why. Restorable.
@@ -408,8 +446,7 @@ class QueueState {
 	async removeIssue(issueId: string, reason: string) {
 		const note = reason.trim();
 		if (!note) {
-			this.#clearFeedback();
-			this.#say('Give a reason for removing it; reporters will see it.');
+			this.tell('Give a reason for removing it; reporters will see it.');
 			return false;
 		}
 		if (!(await this.#save(issueId, { action: 'remove' }, `remove ${issueId}`, { reason: note })))
@@ -472,15 +509,13 @@ class QueueState {
 		if (!issue) return;
 		const note = issue.residentUpdate.trim();
 		if (!note) {
-			this.#clearFeedback();
-			this.#say('Write an update before sending it.');
+			this.tell('Write an update before sending it.');
 			return;
 		}
 		// Nobody would be told. A merged report can have another one, though.
 		const group = [reports.byId(issueId), ...reports.childrenOf(issueId)];
 		if (group.every((d) => d?.statusNote === note)) {
-			this.#clearFeedback();
-			this.#say(`This update on ${issueId} was already sent, so it wasn’t sent again.`);
+			this.tell(`This update on ${issueId} was already sent, so it wasn’t sent again.`);
 			return;
 		}
 		// Exactly what residents will see, so it can be told apart from what's written after it.

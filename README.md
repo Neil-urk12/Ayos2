@@ -12,9 +12,8 @@ Community issue reporting. Residents report local problems from the mobile app a
 | `firebase`    | Firestore and Storage security rules, Firestore indexes |
 
 The backend is moving from Firebase (Auth, Firestore, Storage) to `apps/api`, see
-[its README](apps/api/README.md). The dashboard uses the API, but can't decide on duplicates or save
-weights yet. The mobile app still uses Firebase, so what residents report there doesn't show up in
-the dashboard.
+[its README](apps/api/README.md). The dashboard uses the API, but can't save weights yet. The mobile
+app still uses Firebase, so what residents report there doesn't show up in the dashboard.
 
 ## Setup
 
