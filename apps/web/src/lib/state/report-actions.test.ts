@@ -500,10 +500,26 @@ describe('an update to residents', () => {
 
 	it('keeps a space they just typed when a list comes in', async () => {
 		queue.setDraft('A', 'Crew on the way ');
-		api.answers[LIST] = list(B, A);
+		queue.setDraft('C', ' ');
+		api.answers[LIST] = list(C, A);
 		await vi.advanceTimersByTimeAsync(POLL_MS);
 		expect(reports.docs).toHaveLength(2);
-		expect(issue('A').residentUpdate).toBe('Crew on the way ');
+		expect([issue('A').residentUpdate, issue('C').residentUpdate]).toEqual([
+			'Crew on the way ',
+			' '
+		]);
+	});
+
+	it.each([
+		['Crew on the way', 'Crew on the way '],
+		[null, ' ']
+	])('makes way for a colleague’s next one if it’s %j with a space added', async (now, text) => {
+		api.answers[LIST] = list(C, B, { ...A, statusNote: now });
+		await vi.advanceTimersByTimeAsync(POLL_MS);
+		queue.setDraft('A', text);
+		api.answers[LIST] = list(C, B, { ...A, statusNote: 'Postponed' });
+		await vi.advanceTimersByTimeAsync(POLL_MS);
+		expect(issue('A')).toMatchObject({ residentUpdate: 'Postponed', unsentUpdate: null });
 	});
 
 	it('keeps what they went on writing while it was being sent', async () => {
