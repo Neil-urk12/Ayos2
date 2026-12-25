@@ -318,7 +318,7 @@ test('updates, removals and restoring reach the people who reported it', async (
   // Picking a status restores it too.
   await act(`${LEAD}/remove`, { reason: 'Private road' });
   await told();
-  await act(`${LEAD}/status`, { status: 'verified' });
+  await act(`${LEAD}/status`, { status: 'verified', removed: true });
   expect(await told()).toMatchObject({
     ana: [LEAD, 'Road damage on Rizal St: Verified', 'Status changed to Verified.'],
   });

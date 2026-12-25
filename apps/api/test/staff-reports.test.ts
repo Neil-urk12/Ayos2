@@ -204,7 +204,7 @@ test('removing and restoring gives each report back its own status and note', as
 test('setting a status on a removed group also puts the notes back', async () => {
   const { act, row } = await setup();
   await act(`${LEAD}/remove`, { reason: 'Spam' });
-  await act(`${LEAD}/status`, { status: 'verified' });
+  await act(`${LEAD}/status`, { status: 'verified', removed: true });
   expect(await row(LEAD)).toMatchObject({
     status: 'verified',
     statusNote: 'We’ll look at it',
@@ -212,6 +212,40 @@ test('setting a status on a removed group also puts the notes back', async () =>
     removedBy: null,
   });
   expect((await row(CHILD)).statusNote).toBe('Thanks');
+});
+
+test('the reason for a removal can be changed, and goes when the report is restored', async () => {
+  const { act, row } = await setup();
+  await act(`${LEAD}/remove`, { reason: 'Spam' });
+  await act(`${LEAD}/note`, { note: 'Private road', removed: true });
+  for (const id of [LEAD, CHILD]) {
+    expect(await row(id)).toMatchObject({ status: 'removed', statusNote: 'Private road' });
+  }
+  await act(`${LEAD}/restore`);
+  expect((await row(LEAD)).statusNote).toBe('We’ll look at it');
+});
+
+test.each([
+  ['status', { status: 'verified' }],
+  ['note', { note: 'Crew is on the way' }],
+])('%s is refused if the page doesn’t show a removal or restoring yet', async (action, body) => {
+  const { act, db, queue } = await setup();
+  const refused = async (removed: boolean | undefined, code: string) => {
+    const before = await db.select().from(reports);
+    queue.sent.length = 0;
+    expect(await act(`${LEAD}/${action}`, { ...body, removed })).toMatchObject({
+      status: 409,
+      body: { code, message: expect.stringContaining(LEAD) },
+    });
+    expect(await db.select().from(reports)).toEqual(before);
+    expect(queue.sent).toEqual([]);
+  };
+  await refused(true, 'NOT_REMOVED');
+  await act(`${LEAD}/remove`, { reason: 'Spam' });
+  await refused(false, 'REMOVED');
+  await refused(undefined, 'REMOVED');
+  await act(`${LEAD}/restore`);
+  await refused(true, 'NOT_REMOVED');
 });
 
 test('restoring leaves reports that weren’t removed alone', async () => {
