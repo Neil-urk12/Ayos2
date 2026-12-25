@@ -599,6 +599,7 @@ describe('a removal', () => {
 		await queue.sendUpdate('A');
 		api.answers[at('A/status')] = changed(A, B);
 		await queue.setStatus('A', 'Verified');
+		expect(queue.feedback).toBe('Restored A and set its status to Verified.');
 		const sent = api.calls.filter((c) => c.route.startsWith(at('A/'))).map((c) => c.body);
 		expect(sent).toEqual([
 			{ status: 'in_progress', removed: false },
