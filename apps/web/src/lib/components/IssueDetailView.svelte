@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import type { IssueGroup, IssueStatus } from '#lib/state/queue.svelte.ts';
-	import { queue } from '#lib/state/queue.svelte.ts';
+	import { everyReporter, queue } from '#lib/state/queue.svelte.ts';
 	import RemoveIssueForm from '#lib/components/RemoveIssueForm.svelte';
 	import { photos } from '#lib/state/photos.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
@@ -149,7 +149,8 @@
 	<div class="eyebrow">{issue.groupCode} · {issue.category}</div>
 	<h1>{issue.title}</h1>
 	<p class="submeta">
-		{issue.street}, {issue.barangay} · {issue.reports} reports · {issue.firstReportedLabel}
+		{issue.street}, {issue.barangay} · {issue.reports}
+		{issue.reports === 1 ? 'report' : 'reports'} · {issue.firstReportedLabel}
 	</p>
 </div>
 
@@ -349,7 +350,7 @@
 				aria-disabled={Boolean(saving)}
 				onclick={() => queue.sendUpdate(issue.id)}
 			>
-				{saving?.action === 'note' ? 'Sending…' : `Send to all ${issue.reports} reporters`}
+				{saving?.action === 'note' ? 'Sending…' : `Send to ${everyReporter(issue.reports)}`}
 			</button>
 		</section>
 	</aside>

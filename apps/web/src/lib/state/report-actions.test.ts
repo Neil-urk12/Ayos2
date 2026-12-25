@@ -536,6 +536,13 @@ describe('an update to residents', () => {
 		expect(queue.feedback).toBe('Update sent to all 3 reporters on A.');
 	});
 
+	it('says so in the singular for a single reporter', async () => {
+		queue.setDraft('C', 'Fixed by Friday');
+		api.answers[at('C/note')] = changed({ ...C, statusNote: 'Fixed by Friday' });
+		await queue.sendUpdate('C');
+		expect(queue.feedback).toBe('Update sent to the reporter on C.');
+	});
+
 	it('needs text', async () => {
 		queue.setDraft('A', '  ');
 		await queue.sendUpdate('A');

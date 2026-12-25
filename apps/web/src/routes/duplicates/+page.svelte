@@ -91,7 +91,8 @@
 			<article class="report-card">
 				<div class="photo-box">
 					<span class="pill-tag">
-						Existing group · {item.existingGroup.code} · {item.existingGroup.reportCount} reports
+						Existing group · {item.existingGroup.code} · {item.existingGroup.reportCount}
+						{item.existingGroup.reportCount === 1 ? 'report' : 'reports'}
 					</span>
 					{#if groupPhoto && groupPhotos}
 						<img

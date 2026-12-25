@@ -202,6 +202,9 @@ export const statusFilterOptions: { value: StatusFilter; label: string }[] = [
 	{ value: 'ALL', label: 'All statuses' }
 ];
 
+export const everyReporter = (count: number) =>
+	count === 1 ? 'the reporter' : `all ${count} reporters`;
+
 const statusCodes = Object.fromEntries(
 	Object.entries(statusLabels).map(([code, label]) => [label, code])
 ) as Record<IssueStatus, StatusCode>;
@@ -478,7 +481,7 @@ class QueueState {
 		const draft = this.drafts[issueId];
 		if (draft?.text === note) this.discardDraft(issueId);
 		else if (draft) draft.over = note;
-		this.#say(`Update sent to all ${issue.reports} reporters on ${issue.groupCode}.`);
+		this.#say(`Update sent to ${everyReporter(issue.reports)} on ${issue.groupCode}.`);
 	}
 
 	exportCsv() {
