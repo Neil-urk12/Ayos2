@@ -53,6 +53,8 @@ pnpm seed        # Firebase only: seed tips and settings/priority (scripts/seed.
 - `reports.change` in `src/lib/state/reports.svelte.ts` saves a change to an issue group, shows what
   the API answers, and keeps a list that was loading meanwhile from undoing it. It takes one change to
   a group at a time. The actions in `src/lib/state/queue.svelte.ts` see to that, and say how it went.
+- A status change or an update says whether the page shows the report as removed, so the API can refuse
+  it if a colleague removed or restored the report meanwhile.
 - If no answer comes, a change may still have been saved. Say that, not that it failed.
 
 ## Deploying

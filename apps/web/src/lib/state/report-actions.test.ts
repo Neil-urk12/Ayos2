@@ -88,7 +88,7 @@ afterEach(() => {
 const actions = [
 	{
 		route: 'A/status',
-		body: { status: 'in_progress' },
+		body: { status: 'in_progress', removed: false },
 		act: () => queue.setStatus('A', 'In progress'),
 		answer: [
 			{ ...A, status: 'in_progress' },
@@ -111,7 +111,7 @@ const actions = [
 	},
 	{
 		route: 'A/note',
-		body: { note: 'Fixed by Friday' },
+		body: { note: 'Fixed by Friday', removed: false },
 		act: () => {
 			queue.setDraft('A', ' Fixed by Friday ');
 			return queue.sendUpdate('A');
@@ -551,6 +551,38 @@ describe('a removal', () => {
 		api.answers[at('C/remove')] = refused('That report no longer exists.', 'NOT_FOUND', 404);
 		expect(await queue.removeIssue('C', 'Also spam')).toBe(false);
 		expect([queue.removingIssueId, queue.reasons]).toEqual(['C', { C: 'Also spam' }]);
+	});
+
+	it('that isn’t on the page yet isn’t undone or explained otherwise, and nothing typed is lost', async () => {
+		const removed = { status: 'removed', statusNote: 'Private road' } as const;
+		const message = 'A has been removed. Restore it first if it’s still a problem.';
+		api.answers[at('A/note')] = () => refused(message, 'REMOVED');
+		api.answers[at('A/status')] = () => refused(message, 'REMOVED');
+		queue.setDraft('A', 'Asphalt on Friday');
+		await queue.setStatus('A', 'In progress');
+		expect(queue.feedback).toBe(`Couldn’t update the status of A: ${message}`);
+		api.answers[LIST] = list(C, { ...B, ...removed }, { ...A, ...removed });
+		await queue.sendUpdate('A');
+		expect(queue.feedback).toBe(`Couldn’t send the update on A: ${message}`);
+		await settle();
+		expect(issue('A')).toMatchObject({
+			status: 'Removed',
+			residentUpdate: 'Asphalt on Friday',
+			unsentUpdate: { current: 'Private road', outdated: true }
+		});
+
+		// Now that they see it, they can do either.
+		api.answers[at('A/note')] = changed({ ...A, ...removed, statusNote: 'Asphalt on Friday' });
+		await queue.sendUpdate('A');
+		api.answers[at('A/status')] = changed(A, B);
+		await queue.setStatus('A', 'Verified');
+		const sent = api.calls.filter((c) => c.route.startsWith(at('A/'))).map((c) => c.body);
+		expect(sent).toEqual([
+			{ status: 'in_progress', removed: false },
+			{ note: 'Asphalt on Friday', removed: false },
+			{ note: 'Asphalt on Friday', removed: true },
+			{ status: 'verified', removed: true }
+		]);
 	});
 
 	it('says so when a colleague had removed it already, with their reason', async () => {
