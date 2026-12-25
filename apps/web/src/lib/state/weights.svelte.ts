@@ -1,11 +1,13 @@
 import { priorityScore } from './queue.svelte.ts';
-import { NOT_SAVED } from './reports.svelte.ts';
 import {
 	DEFAULT_SETTINGS,
 	settings,
 	type SavedSettings,
 	type Settings
 } from './settings.svelte.ts';
+
+/** What admins are told instead of the weights being saved, until that's connected to the API. */
+export const NOT_SAVED = 'Not saved. Saving the weights still has to be moved to the new server.';
 
 export interface WeightFactor {
 	/** Same keys as the settings' `weights`. */

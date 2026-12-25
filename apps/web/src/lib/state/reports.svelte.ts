@@ -147,13 +147,6 @@ export function formatDayTime(date: Date) {
 /** Whether staff still have to deal with it. */
 const isOpen = (d: ReportDoc) => d.status !== 'resolved' && d.status !== 'removed';
 
-/**
- * What staff are told instead of a change being saved, while the actions that review duplicates and
- * save settings still have to be connected to the API.
- */
-export const NOT_SAVED =
-	'Not saved. This part of the dashboard still has to be moved to the new server.';
-
 /** Copy of every report, kept up to date and shared by the queue and duplicate review. */
 class ReportsState {
 	/** Replaced as a whole, and only when something changed. */
@@ -213,7 +206,8 @@ class ReportsState {
 	 * once. Throws if it didn't work, or may not have, and then loads the list again.
 	 *
 	 * Make one change to a group at a time: each answer has the whole group as it was then, so an
-	 * earlier one that comes in last would undo the later one here.
+	 * earlier one that comes in last would undo the later one here. A decision about a possible
+	 * duplicate is a change to both groups.
 	 */
 	async change(leadId: string, action: string, body?: unknown) {
 		const loads = this.#loads;
@@ -238,7 +232,10 @@ class ReportsState {
 	/** Puts changed reports into the list. Returns whether that's all there is to update in it. */
 	#show(leadId: string, changed: ChangedReport[]) {
 		// The answer lacks a report that a colleague unmerged before this page showed that.
-		let complete = this.childrenOf(leadId).every((d) => changed.some(({ id }) => id === d.id));
+		// It's empty for what only the list has, like that a report isn't a duplicate.
+		let complete =
+			changed.length > 0 &&
+			this.childrenOf(leadId).every((d) => changed.some(({ id }) => id === d.id));
 		const after = changed.map((json) => {
 			const before = this.byId(json.id);
 			const { imageScores, mergedByName } = before ?? { imageScores: {}, mergedByName: null };

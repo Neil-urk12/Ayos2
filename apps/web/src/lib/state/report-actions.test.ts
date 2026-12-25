@@ -635,6 +635,214 @@ describe('a removal', () => {
 	});
 });
 
+describe('a decision on a possible duplicate', () => {
+	const G = reportJson('G', {
+		reportCount: 2,
+		status: 'verified',
+		createdAt: '2026-11-20T01:00:00.000Z'
+	});
+	const H = reportJson('H', { mergedInto: 'G', mergedByName: 'Ben Reyes' });
+	/** Under review, and has a report of its own. */
+	const R = reportJson('R', {
+		reportCount: 2,
+		imageScores: { G: 0.9 },
+		createdAt: '2026-11-22T01:00:00.000Z'
+	});
+	const K = reportJson('K', { mergedInto: 'R', mergedByName: 'Carla' });
+	/** Newer, and looks like R. */
+	const S = reportJson('S', { imageScores: { R: 0.95, G: 0.7 } });
+	const before = [S, K, R, H, G];
+
+	const inG = { mergedInto: 'G', status: 'verified' } as const;
+	const merged = {
+		G: { ...G, reportCount: 4 },
+		R: { ...R, ...inG, reportCount: 1, mergeScore: 0.9, mergedByName: 'Ana Cruz', imageScores: {} },
+		K: { ...K, ...inG }
+	};
+	/** Each one: what the API answers, the list after it, and what's suggested then. */
+	const decisions: {
+		decision: 'confirmed' | 'rejected' | 'recurrence';
+		answer: ReportJson[];
+		after: ReportJson[];
+		what: string;
+		done: string;
+		suggested: string[];
+	}[] = [
+		{
+			decision: 'confirmed',
+			answer: [merged.G, merged.R, merged.K],
+			after: [{ ...S, imageScores: { G: 0.95 } }, merged.K, merged.R, H, merged.G],
+			what: 'merge R into G',
+			done: 'Merged R into G.',
+			suggested: ['S->G']
+		},
+		{
+			decision: 'rejected',
+			answer: [],
+			after: [S, K, { ...R, notDuplicateOf: ['G'] }, H, G],
+			what: 'mark R as not a duplicate of G',
+			done: 'Marked R as not a duplicate of G.',
+			suggested: ['S->R']
+		},
+		{
+			decision: 'recurrence',
+			answer: [{ ...R, recurrenceOf: 'G' }],
+			after: [S, K, { ...R, recurrenceOf: 'G', imageScores: {} }, H, G],
+			what: 'flag R as a recurrence of G',
+			done: 'Flagged R as a recurrence of G.',
+			suggested: ['S->R']
+		}
+	];
+
+	const ROUTE = at('R/duplicate-decision');
+	const show = () => duplicates.show(duplicates.currentIndex);
+	const suggested = () => duplicates.suggestions.map((s) => s.id);
+	beforeEach(async () => {
+		duplicates.skipped.clear();
+		api.answers[LIST] = list(...before);
+		await vi.advanceTimersByTimeAsync(POLL_MS);
+		duplicates.show(0);
+		expect(suggested()).toEqual(['R->G', 'S->R']);
+	});
+
+	describe.each(decisions)(
+		'$decision',
+		({ decision, answer, after, what, done, suggested: next }) => {
+			it('is sent with the score they saw, and moves on once the API has saved it', async () => {
+				const saved = Promise.withResolvers<Response>();
+				api.answers[ROUTE] = saved.promise;
+				const { combinedScore } = duplicates.current!.metrics;
+				const deciding = duplicates.resolve(decision);
+				await settle();
+				show();
+				expect(duplicates.current?.id).toBe('R->G');
+				expect([duplicates.saving, queue.feedback]).toEqual([true, null]);
+				api.answers[LIST] = list(...after);
+				saved.resolve(changed(...answer));
+				await deciding;
+				// At once, and with the next list.
+				show();
+				expect(duplicates.current?.newReport.code).toBe('S');
+				await settle();
+				expect(suggested()).toEqual(next);
+				expect([duplicates.saving, queue.feedback]).toEqual([false, done]);
+				expect(api.calls.find((c) => c.route === ROUTE)!.body).toEqual({
+					groupId: 'G',
+					decision,
+					combinedScore
+				});
+			});
+
+			it('isn’t sent twice, and nothing else changes either group meanwhile', async () => {
+				const saved = Promise.withResolvers<Response>();
+				api.answers[ROUTE] = saved.promise;
+				const deciding = duplicates.resolve(decision);
+				await duplicates.resolve(decision);
+				await duplicates.resolve('skipped');
+				await queue.setStatus('R', 'Verified');
+				await queue.setStatus('G', 'Resolved');
+				// S may be a duplicate of R, which is changing.
+				duplicates.show(1);
+				expect(duplicates.saving).toBe(true);
+				await duplicates.resolve('rejected');
+				expect(api.calls.filter((c) => c.route.startsWith('POST /api/staff'))).toHaveLength(1);
+				api.answers[LIST] = list(...after);
+				saved.resolve(changed(...answer));
+				await deciding;
+				expect(queue.feedback).toBe(done);
+				// They had gone on to S, and still are there.
+				show();
+				expect(duplicates.current?.newReport.code).toBe('S');
+				await settle();
+			});
+
+			it('that’s refused says why, and loads what’s true now', async () => {
+				const message = 'R has already been marked as a recurrence of X.';
+				api.answers[ROUTE] = refused(message, 'REVIEWED');
+				api.answers[LIST] = list(S, K, { ...R, recurrenceOf: 'X' }, H, G);
+				await duplicates.resolve(decision);
+				expect(queue.feedback).toBe(`Couldn’t ${what}: ${message}`);
+				expect(suggested()).toContain('R->G');
+				await settle();
+				expect(suggested()).toEqual(['S->R']);
+			});
+
+			it('without an answer says that it may have been saved', async () => {
+				api.answers[ROUTE] = unreachable;
+				await duplicates.resolve(decision);
+				expect(queue.feedback).toMatch(
+					`Tried to ${what}, but the server didn’t answer, so it may or may not have been saved.`
+				);
+				// It wasn't, so they can try again.
+				await settle();
+				expect(suggested()).toContain('R->G');
+				// Or it was.
+				api.answers[LIST] = list(...after);
+				await vi.advanceTimersByTimeAsync(POLL_MS);
+				expect(suggested()).toEqual(next);
+			});
+
+			it('isn’t undone by a list that was asked for before it', async () => {
+				const old = Promise.withResolvers<Response>();
+				api.answers[LIST] = old.promise;
+				await vi.advanceTimersByTimeAsync(POLL_MS);
+				api.answers[ROUTE] = changed(...answer);
+				api.answers[LIST] = list(...after);
+				await duplicates.resolve(decision);
+				old.resolve(list(...before));
+				await settle();
+				expect(suggested()).toEqual(next);
+			});
+		}
+	);
+
+	it('that merges moves everything to the group at once, and then what only the list has', async () => {
+		const [merge] = decisions;
+		api.answers[ROUTE] = changed(...merge.answer);
+		api.answers[LIST] = list(...merge.after);
+		await duplicates.resolve('confirmed');
+		expect(queue.items.map((i) => i.id)).toEqual(['S', 'G']);
+		const inGroup = () => issue('G').reportItems.map((r) => `${r.id} ${r.mergedBy}`);
+		expect(issue('G').reports).toBe(4);
+		expect(inGroup()).toEqual(['G —', 'R —', 'K Carla', 'H Ben Reyes']);
+		await settle();
+		expect(inGroup()).toEqual(['G —', 'R Ana Cruz', 'K Carla', 'H Ben Reyes']);
+	});
+
+	it('that a colleague made already works, and shows it', async () => {
+		api.answers[ROUTE] = changed();
+		api.answers[LIST] = list(...decisions[0].after);
+		await duplicates.resolve('confirmed');
+		expect(queue.feedback).toBe('Merged R into G.');
+		await settle();
+		expect(issue('G').reports).toBe(4);
+	});
+
+	it('that it isn’t one loads the list, as the answer is empty', async () => {
+		duplicates.show(1);
+		api.answers[at('S/duplicate-decision')] = changed();
+		api.answers[LIST] = list({ ...S, notDuplicateOf: ['R'] }, K, R, H, G);
+		await duplicates.resolve('rejected');
+		await settle();
+		expect(reports.byId('S')?.notDuplicateOf).toEqual(['R']);
+		// It may still be a duplicate of another group.
+		expect(suggested()).toEqual(['R->G', 'S->G']);
+	});
+
+	it('waits for a change to one of the groups', async () => {
+		const saved = Promise.withResolvers<Response>();
+		api.answers[at('G/severity')] = saved.promise;
+		const acting = queue.setSeverity('G', '1 · Low: intermittent');
+		expect(duplicates.saving).toBe(true);
+		await duplicates.resolve('confirmed');
+		await queue.decideDuplicate('R', 'G', 'confirmed', 0.9);
+		expect(api.count(ROUTE)).toBe(0);
+		saved.resolve(changed({ ...G, severity: 1 }, H));
+		await acting;
+		expect(duplicates.saving).toBe(false);
+	});
+});
+
 describe('who makes the change', () => {
 	it('isn’t asked to type it again when their session ended', async () => {
 		queue.setDraft('A', 'Fixed by Friday');

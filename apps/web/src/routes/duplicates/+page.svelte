@@ -1,10 +1,14 @@
 <script lang="ts">
 	import LocationRadiusCard from '#lib/components/LocationRadiusCard.svelte';
-	import { duplicates } from '#lib/state/duplicates.svelte.ts';
+	import { type DuplicateDecision, duplicates } from '#lib/state/duplicates.svelte.ts';
 	import { photos } from '#lib/state/photos.svelte.ts';
 
 	const item = $derived(duplicates.current);
 	$effect(() => duplicates.show(duplicates.currentIndex));
+
+	/** The second click of a double click can come after the first one was saved, on the next suggestion. */
+	const decide = (event: MouseEvent, decision: DuplicateDecision) =>
+		event.detail < 2 && duplicates.resolve(decision);
 
 	// Strings, so the effect only reruns for other reports, not every time the reports change.
 	const newId = $derived(item?.newReport.code ?? '');
@@ -47,15 +51,6 @@
 		Suggestion <strong>{duplicates.displayNumber}</strong> of <strong>{duplicates.totalCount}</strong>
 	</div>
 </div>
-
-{#if duplicates.lastActionMessage}
-	<div class="toast" role="status">
-		<span>{duplicates.lastActionMessage}</span>
-		<button type="button" class="toast-close" onclick={() => (duplicates.lastActionMessage = null)}>
-			Dismiss
-		</button>
-	</div>
-{/if}
 
 {#if !item}
 	<p class="empty">No duplicate suggestions right now.</p>
@@ -126,24 +121,46 @@
 
 		<!-- Action bar -->
 		<div class="action-card">
+			<!-- Not `disabled`, which would take the keyboard focus away. They do nothing while saving. -->
 			<div class="action-buttons">
 				{#if item.existingGroup.status !== 'Resolved'}
-					<button type="button" class="btn-primary" onclick={() => duplicates.resolve('merged')}>
+					<button
+						type="button"
+						class="btn-primary"
+						aria-disabled={duplicates.saving}
+						onclick={(event) => decide(event, 'confirmed')}
+					>
 						Confirm duplicate · merge into {item.existingGroup.code}
 					</button>
 				{/if}
-				<button type="button" class="btn-secondary" onclick={() => duplicates.resolve('rejected')}>
+				<button
+					type="button"
+					class="btn-secondary"
+					aria-disabled={duplicates.saving}
+					onclick={(event) => decide(event, 'rejected')}
+				>
 					Not a duplicate
 				</button>
-				<button type="button" class="btn-secondary" onclick={() => duplicates.resolve('recurrence')}>
+				<button
+					type="button"
+					class="btn-secondary"
+					aria-disabled={duplicates.saving}
+					onclick={(event) => decide(event, 'recurrence')}
+				>
 					Recurrence of a fixed issue
 				</button>
+				<span class="saving" role="status">{duplicates.saving ? 'Saving…' : ''}</span>
 			</div>
 			<div class="nav-row">
 				<button type="button" class="btn-link" onclick={() => duplicates.previous()}>
 					← Previous suggestion
 				</button>
-				<button type="button" class="btn-link" onclick={() => duplicates.resolve('skipped')}>
+				<button
+					type="button"
+					class="btn-link"
+					aria-disabled={duplicates.saving}
+					onclick={() => duplicates.resolve('skipped')}
+				>
 					Skip for now
 				</button>
 			</div>
@@ -263,28 +280,6 @@
 
 	.counter strong {
 		color: #0f172a;
-	}
-
-	.toast {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		background: #eff6ff;
-		border: 1px solid #bfdbfe;
-		color: #1e40af;
-		padding: 10px 14px;
-		border-radius: 8px;
-		font-size: 0.82rem;
-		margin-bottom: 16px;
-	}
-
-	.toast-close {
-		background: transparent;
-		border: none;
-		color: #1d4ed8;
-		font-weight: 600;
-		cursor: pointer;
-		font-size: 0.78rem;
 	}
 
 	.review-grid {
@@ -429,6 +424,16 @@
 
 	.btn-secondary:hover {
 		background: #f8fafc;
+	}
+
+	button[aria-disabled='true'] {
+		opacity: 0.6;
+		cursor: not-allowed;
+	}
+
+	.saving {
+		font-size: 0.78rem;
+		color: #64748b;
 	}
 
 	.nav-row {
