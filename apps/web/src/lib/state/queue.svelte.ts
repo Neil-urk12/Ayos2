@@ -328,6 +328,14 @@ class QueueState {
 		}
 	}
 
+	/**
+	 * Goes with a change that would undo a removal or take the place of the reason for it, so the API
+	 * can refuse it if a colleague removed or restored the issue before this page showed that.
+	 */
+	#showsRemoved(issueId: string) {
+		return reports.byId(issueId)?.status === 'removed';
+	}
+
 	/** Sets the status on the group and every merged report, so each resident sees it. */
 	async setStatus(issueId: string, label: IssueStatus) {
 		if (label === 'Removed') {
@@ -335,7 +343,8 @@ class QueueState {
 			return;
 		}
 		const what = `update the status of ${issueId}`;
-		if (await this.#save(issueId, { action: 'status' }, what, { status: statusCodes[label] }))
+		const body = { status: statusCodes[label], removed: this.#showsRemoved(issueId) };
+		if (await this.#save(issueId, { action: 'status' }, what, body))
 			this.#say(`Status set to ${label} on ${issueId}.`);
 	}
 
@@ -443,7 +452,7 @@ class QueueState {
 			this.#say(`Marked the photos on ${issueId} as checked.`);
 	}
 
-	/** Posts the update as the status note on every report in the group. */
+	/** Posts the update as the status note on every report in the group, or a new removal reason. */
 	async sendUpdate(issueId: string) {
 		const issue = this.items.find((i) => i.id === issueId);
 		if (!issue) return;
@@ -456,7 +465,8 @@ class QueueState {
 		// Exactly what residents will see, so it can be told apart from what's written after it.
 		this.setDraft(issueId, note);
 		const what = `send the update on ${issueId}`;
-		if (!(await this.#save(issueId, { action: 'note' }, what, { note }))) return;
+		const body = { note, removed: this.#showsRemoved(issueId) };
+		if (!(await this.#save(issueId, { action: 'note' }, what, body))) return;
 		// They may have gone on writing meanwhile. That's the start of another update.
 		const draft = this.drafts[issueId];
 		if (draft?.text === note) this.discardDraft(issueId);
