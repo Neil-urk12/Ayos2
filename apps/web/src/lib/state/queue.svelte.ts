@@ -462,6 +462,13 @@ class QueueState {
 			this.#say('Write an update before sending it.');
 			return;
 		}
+		// Nobody would be told. A merged report can have another one, though.
+		const group = [reports.byId(issueId), ...reports.childrenOf(issueId)];
+		if (group.every((d) => d?.statusNote === note)) {
+			this.#clearFeedback();
+			this.#say(`This update on ${issueId} was already sent, so it wasn’t sent again.`);
+			return;
+		}
 		// Exactly what residents will see, so it can be told apart from what's written after it.
 		this.setDraft(issueId, note);
 		const what = `send the update on ${issueId}`;
