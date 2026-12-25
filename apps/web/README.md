@@ -47,7 +47,7 @@ pnpm seed        # Firebase only: seed tips and settings/priority (scripts/seed.
 - `staff.request` in `src/lib/state/auth.svelte.ts` is the one to use while signed in. When the
   session has ended or the person isn't staff any more, it sends them back to the sign-in page. With
   every change it says who the page thinks is signed in, so the API can refuse it if someone else
-  signed in from another tab. The page then starts over for them.
+  signed in from another tab. The page then starts over for them, and says that nothing was changed.
 - `src/lib/poll.ts` loads something every 30 seconds while the tab is visible. Reports, settings, the
   photos on screen and who is signed in use it.
 - `reports.change` in `src/lib/state/reports.svelte.ts` saves a change to an issue group, shows what

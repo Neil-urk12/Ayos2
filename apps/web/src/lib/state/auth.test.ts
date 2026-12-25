@@ -4,6 +4,7 @@ import { POLL_MS } from '#lib/poll.ts';
 import {
 	account,
 	fakeApi,
+	fakeReload,
 	fakeTab,
 	forbidden,
 	json,
@@ -146,11 +147,10 @@ describe('a saved session', () => {
 
 describe('who is signed in', () => {
 	const ben = () => json({ ...account('staff'), id: 'u2', name: 'Ben Reyes' });
-	const reload = vi.fn();
+	let reload: ReturnType<typeof fakeReload>;
 	let stop: () => void;
 	beforeEach(async () => {
-		reload.mockClear();
-		vi.stubGlobal('location', { reload });
+		reload = fakeReload();
 		fakeTab();
 		await signIn();
 		stop = staff.watch();
@@ -171,6 +171,8 @@ describe('who is signed in', () => {
 		api.answers[ME] = ben();
 		await vi.advanceTimersByTimeAsync(POLL_MS);
 		expect(reload).toHaveBeenCalledOnce();
+		// There’s no change to tell them about.
+		expect(auth.takeReloadMessage()).toBeNull();
 	});
 
 	it('starts over when someone else signs in here, but not for the same person', async () => {
@@ -247,13 +249,26 @@ describe('while the page is open', () => {
 		});
 	});
 
-	it('starts over when a change is refused because someone else signed in', async () => {
-		const reload = vi.fn();
-		vi.stubGlobal('location', { reload });
+	it('starts over when a change is refused because someone else signed in, and says so', async () => {
+		const reload = fakeReload();
 		api.answers['POST /api/x'] = json({ code: 'OTHER_USER', message: 'Someone else.' }, 409);
 		api.answers[ME] = json({ ...account('staff'), id: 'u2' });
 		await expect(staff.request('/api/x', { method: 'POST' })).rejects.toThrow('Someone else.');
 		expect(reload).toHaveBeenCalledOnce();
+		expect(auth.takeReloadMessage()).toBe('Someone else.');
+		expect(auth.takeReloadMessage()).toBeNull();
+	});
+
+	it('doesn’t sign them in again if they sign out while it asks who they are', async () => {
+		api.answers['GET /api/x'] = forbidden();
+		const asked = Promise.withResolvers<Response>();
+		api.answers[ME] = asked.promise;
+		const loading = load();
+		await settle();
+		await staff.signOut();
+		asked.resolve(json(account('staff')));
+		await loading;
+		expect(staff.signedIn).toBe(false);
 	});
 
 	it('stays when the API is down', async () => {

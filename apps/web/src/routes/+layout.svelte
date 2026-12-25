@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import Sidebar from '#lib/components/Sidebar.svelte';
-	import { staff } from '#lib/state/auth.svelte.ts';
+	import { staff, takeReloadMessage } from '#lib/state/auth.svelte.ts';
 	import { queue } from '#lib/state/queue.svelte.ts';
 	import { reports } from '#lib/state/reports.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
@@ -13,6 +13,7 @@
 	let { children } = $props();
 
 	staff.init();
+	queue.feedback = takeReloadMessage();
 
 	const onLogin = $derived(page.url.pathname === '/login');
 
@@ -56,12 +57,13 @@
 				<div class="load-error" role="alert">{settings.error}</div>
 			{/if}
 			<!-- Here rather than on the page that made the change: they may have left it before the answer. -->
-			{#if queue.feedback}
-				<div class="feedback">
-					<div role="status">{queue.feedback}</div>
+			<!-- The status is always there: screen readers may skip one that's added along with its text. -->
+			<div class:feedback={queue.feedback}>
+				<div role="status">{queue.feedback}</div>
+				{#if queue.feedback}
 					<button type="button" onclick={() => (queue.feedback = null)} aria-label="Dismiss">✕</button>
-				</div>
-			{/if}
+				{/if}
+			</div>
 			{#if loaded}
 				{@render children()}
 			{:else if !reports.error}
