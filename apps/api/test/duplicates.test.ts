@@ -399,9 +399,9 @@ test('a decision is saved with its evidence', async () => {
   expect(await row(D)).toMatchObject({ recurrenceOf: A, mergedInto: null, status: 'received' });
 });
 
-test('deciding again replaces the evidence', async () => {
+test('making the same decision again replaces the evidence', async () => {
   const { decide, score, change, suggestion, post, db } = await setup();
-  await decide('rejected', B, A);
+  await decide('recurrence', B, A);
   await score(B, A, 0.9);
   await change(B, { latitude: 10.333, createdAt: new Date(NOW.getTime() - 3 * DAY) });
   const body = { groupId: A, decision: 'recurrence', combinedScore: 0.5 };
@@ -422,25 +422,63 @@ test('deciding again replaces the evidence', async () => {
   });
 });
 
-test('a later decision about the same group means it isn’t a recurrence of it', async () => {
+test('a colleague’s earlier decision on the same pair isn’t undone', async () => {
+  const { decide, merge, unmerge, everything, queue } = await setup();
+  await decide('rejected', B, A);
+  await decide('recurrence', C, A);
+  await merge(D, A);
+  await unmerge(D, A);
+  const before = await everything();
+  queue.sent.length = 0;
+  const reviewed = (message: string) => ({ status: 409, body: { code: 'REVIEWED', message } });
+  for (const id of [B, D]) {
+    for (const decision of ['confirmed', 'recurrence']) {
+      expect(await decide(decision, id, A)).toMatchObject(
+        reviewed(`${id} has already been marked as not a duplicate of ${A}.`),
+      );
+    }
+  }
+  for (const [decision, groupId] of [
+    ['confirmed', A],
+    ['rejected', A],
+    // It can only be a recurrence of one group.
+    ['recurrence', B],
+  ]) {
+    expect(await decide(decision, C, groupId)).toMatchObject(
+      reviewed(`${C} has already been marked as a recurrence of ${A}.`),
+    );
+  }
+  expect(await everything()).toEqual(before);
+  expect(queue.sent).toEqual([]);
+});
+
+test('a report can be a recurrence of one group and a duplicate of another', async () => {
   const { decide, merge, unmerge, row } = await setup();
   await decide('recurrence', B, A);
-  // Nothing to do with A.
-  await decide('rejected', B, C);
-  expect((await row(B)).recurrenceOf).toBe(A);
-  const { body } = await decide('rejected', B, A);
-  expect(body.reports).toMatchObject([{ id: B, recurrenceOf: null }]);
-  expect((await row(B)).recurrenceOf).toBeNull();
-
-  await decide('recurrence', C, A);
-  await merge(C, A);
-  await unmerge(C, A);
-  expect((await row(C)).recurrenceOf).toBeNull();
-  // It can be a duplicate of D and a recurrence of A.
-  await decide('recurrence', B, A);
+  expect((await decide('rejected', B, C)).status).toBe(200);
   await merge(B, D);
   await unmerge(B, D);
   expect((await row(B)).recurrenceOf).toBe(A);
+});
+
+test('making the same decision again changes nothing, and works', async () => {
+  const { decide, merge, row, counts, everything, queue } = await setup();
+  await merge(B, A);
+  const before = await everything();
+  queue.sent.length = 0;
+  expect(await merge(B, A)).toEqual({ status: 200, body: { reports: [] } });
+  expect(await everything()).toEqual(before);
+  expect(queue.sent).toEqual([]);
+  expect((await counts())[A]).toBe(2);
+
+  await decide('rejected', C, A);
+  expect(await decide('rejected', C, A)).toEqual({ status: 200, body: { reports: [] } });
+  await decide('recurrence', D, A);
+  expect(await decide('recurrence', D, A)).toMatchObject({
+    status: 200,
+    body: { reports: [{ id: D, recurrenceOf: A }] },
+  });
+  expect((await row(D)).recurrenceOf).toBe(A);
 });
 
 test('a group’s reopening note isn’t copied to reports merged into it', async () => {
@@ -468,8 +506,6 @@ test('unmerging turns the decision into a rejection, and keeps its evidence', as
     reviewedBy: admin!.id,
     reviewedAt: expect.any(Date),
   });
-  await merge(B, A);
-  expect(await suggestion(B, A)).toMatchObject({ decision: 'confirmed', unmerged: false });
 });
 
 test('staff get each report’s best score with every group, whatever is merged', async () => {
@@ -498,6 +534,7 @@ test('a rejection counts for the group it’s in now', async () => {
   expect(await rejected(D)).toEqual([B]);
   await merge(B, C);
   expect(await rejected(D)).toEqual([C]);
+  expect(await merge(D, C)).toMatchObject({ status: 409, body: { code: 'REVIEWED' } });
   await unmerge(A, C);
   expect((await rejected(D)).sort()).toEqual([A, C]);
   // Never the report itself.

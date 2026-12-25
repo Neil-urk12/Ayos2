@@ -32,6 +32,10 @@ const review = z.strictObject({
 /** How many of a report's count came from reports merged into it. */
 const mergedCount = sql<number>`(select coalesce(sum(child.report_count), 0) from ${reports} child where child.merged_into = ${reports}.id)`;
 
+/** Whether staff said a report isn't a duplicate of the group, or of one that was merged into it. */
+const wasRejected = (groupId: string) =>
+  sql<number>`exists (select 1 from ${notDuplicateOf} rejected join ${reports} other on other.id = rejected.group_id where rejected.report_id = ${reports}.id and coalesce(other.merged_into, other.id) = ${groupId})`;
+
 export const duplicateRoutes = new Hono<AppEnv>()
   .use(requireStaff)
 
@@ -48,9 +52,16 @@ export const duplicateRoutes = new Hono<AppEnv>()
 
     const changed = await c.get('db').transaction(async (tx) => {
       const found = await tx
-        .select({ ...getTableColumns(reports), mergedCount })
+        .select({ ...getTableColumns(reports), mergedCount, wasRejected: wasRejected(groupId) })
         .from(reports)
         .where(inArray(reports.id, [id, groupId]));
+      // Done already: a colleague was first, or the answer to the first try got lost.
+      if (
+        decision === 'confirmed' &&
+        found.some((row) => row.id === id && row.mergedInto === groupId)
+      ) {
+        return [];
+      }
       const [report, group] = [id, groupId].map((wanted) => {
         const lead = requireLead(
           found.find((row) => row.id === wanted),
@@ -61,6 +72,24 @@ export const duplicateRoutes = new Hono<AppEnv>()
         }
         return lead;
       });
+      // A colleague decided first, and the page doesn't show that yet, or it wouldn't suggest the pair.
+      // Going ahead would undo their decision without anyone noticing.
+      const { recurrenceOf } = report;
+      if (report.wasRejected && decision !== 'rejected') {
+        throw new ApiError(
+          409,
+          'REVIEWED',
+          `${id} has already been marked as not a duplicate of ${groupId}.`,
+        );
+      }
+      // It can be a duplicate of one group and a recurrence of another, but not of two.
+      if (recurrenceOf && (decision === 'recurrence') !== (recurrenceOf === groupId)) {
+        throw new ApiError(
+          409,
+          'REVIEWED',
+          `${id} has already been marked as a recurrence of ${recurrenceOf}.`,
+        );
+      }
       if (decision === 'confirmed') {
         // Its reporter would be told it's fixed, with no way to say that it isn't.
         if (group.status === 'resolved') {
@@ -100,12 +129,9 @@ export const duplicateRoutes = new Hono<AppEnv>()
           set: evidence,
         });
 
-      // Neither a merge nor a rejection leaves it a recurrence of the same group.
-      const wasRecurrence = report.recurrenceOf === groupId;
       if (decision === 'rejected') {
         await tx.insert(notDuplicateOf).values({ reportId: id, groupId }).onConflictDoNothing();
-        if (!wasRecurrence) return [];
-        return tx.update(reports).set({ recurrenceOf: null }).where(eq(reports.id, id)).returning();
+        return [];
       }
       if (decision === 'recurrence') {
         return tx
@@ -131,7 +157,6 @@ export const duplicateRoutes = new Hono<AppEnv>()
         .update(reports)
         .set({
           ...follow,
-          ...(wasRecurrence && { recurrenceOf: null }),
           mergeScore: combinedScore,
           mergedBy: staffId,
           mergedAt: new Date(),
