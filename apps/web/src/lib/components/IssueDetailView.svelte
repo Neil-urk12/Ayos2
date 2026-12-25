@@ -330,7 +330,9 @@
 			{#if issue.unsentUpdate}
 				<div id="unsent-update" class="unsent" class:outdated={issue.unsentUpdate.outdated}>
 					<strong>Not sent yet.</strong>
-					{#if issue.unsentUpdate.outdated}
+					{#if issue.status === 'Removed'}
+						This report was removed. Sending this would replace the reason reporters were given.
+					{:else if issue.unsentUpdate.outdated}
 						The update has changed since you started writing.
 					{/if}
 					{#if issue.unsentUpdate.current}
