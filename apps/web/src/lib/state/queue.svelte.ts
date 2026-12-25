@@ -378,11 +378,17 @@ class QueueState {
 
 	/**
 	 * An update can have been sent without an answer that says so. Once the list has it, it isn't a
-	 * draft any more: it would hide the next one that a colleague sends.
+	 * draft any more: it would hide the next one that a colleague sends. Neither is a stray space after
+	 * an update that has changed since. Until then it stays, as they may be about to write more.
 	 */
 	discardSentDrafts() {
-		for (const { id, statusNote } of reports.docs)
-			if (this.drafts[id]?.text === statusNote) this.discardDraft(id);
+		for (const { id, statusNote } of reports.docs) {
+			const draft = this.drafts[id];
+			if (!draft) continue;
+			const outdated = draft.over !== (statusNote ?? '');
+			if (draft.text === statusNote || (outdated && draft.text.trim() === draft.over))
+				this.discardDraft(id);
+		}
 	}
 
 	/** Splits a merged report back out into its own group. */
