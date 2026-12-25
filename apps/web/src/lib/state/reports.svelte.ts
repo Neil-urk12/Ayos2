@@ -163,6 +163,8 @@ class ReportsState {
 	error = $state<string | null>(null);
 	/** Ticks every minute, so time-based flags (a timed-out photo check) update on their own. */
 	now = $state(Date.now());
+	/** Called when a list with changes has come in. Set by the queue. */
+	onList = () => {};
 
 	#polling: Polling | null = null;
 	/** The list as it was last loaded, or empty once `docs` have changed since. */
@@ -187,6 +189,7 @@ class ReportsState {
 				this.#lastText = text;
 				this.docs = data.reports.map(toReportDoc);
 				this.loaded = true;
+				this.onList();
 			},
 			(error) => {
 				console.warn('[reports] Could not load reports:', error);
@@ -213,19 +216,19 @@ class ReportsState {
 	 * earlier one that comes in last would undo the later one here.
 	 */
 	async change(leadId: string, action: string, body?: unknown) {
-		const polling = this.#polling;
 		const loads = this.#loads;
 		try {
 			const { reports: changed } = await staff.request<{ reports: ChangedReport[] }>(
 				`/api/staff/reports/${encodeURIComponent(leadId)}/${action}`,
 				{ method: 'POST', body }
 			);
-			// They signed out meanwhile, and maybe in again, which loads a new list.
-			if (polling !== this.#polling) return;
-			const complete = this.#show(changed);
+			const polling = this.#polling;
+			// They signed out meanwhile.
+			if (!polling) return;
+			const complete = this.#show(leadId, changed);
 			// A list that's on its way may be from before the change, and one that came in during it from
 			// after the answer, with what a colleague did next.
-			if (!complete || polling?.loading() || loads !== this.#loads) polling?.refresh();
+			if (!complete || polling.loading() || loads !== this.#loads) polling.refresh();
 		} catch (error) {
 			if (staff.signedIn) this.#polling?.refresh();
 			throw error;
@@ -233,8 +236,9 @@ class ReportsState {
 	}
 
 	/** Puts changed reports into the list. Returns whether that's all there is to update in it. */
-	#show(changed: ChangedReport[]) {
-		let complete = true;
+	#show(leadId: string, changed: ChangedReport[]) {
+		// The answer lacks a report that a colleague unmerged before this page showed that.
+		let complete = this.childrenOf(leadId).every((d) => changed.some(({ id }) => id === d.id));
 		const after = changed.map((json) => {
 			const before = this.byId(json.id);
 			const { imageScores, mergedByName } = before ?? { imageScores: {}, mergedByName: null };
