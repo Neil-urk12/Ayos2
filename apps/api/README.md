@@ -119,6 +119,9 @@ shown and `decision` is one of:
   this one is later merged into.
 - `recurrence`: a fixed problem came back.
 
+If a colleague decided otherwise on the same pair, or marked the report as a recurrence of another
+group, the API answers 409 `REVIEWED` and changes nothing. Making the same decision again is fine.
+
 Each decision is saved in `duplicate_suggestions` for evaluating the suggestions, with the distance,
 days between and photo similarity, which the API works out itself. Unmerging a report puts back the
 status, note, team and verified date it had, and turns the decision into a rejection. A report that

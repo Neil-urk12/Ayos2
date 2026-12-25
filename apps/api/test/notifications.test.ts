@@ -330,11 +330,10 @@ test('changes that only staff see tell nobody', async () => {
   await act(`${LEAD}/severity`, { severity: 4 });
   await act(`${LEAD}/keep-open`, { seen: 2 });
   await act(`${LEAD}/photos-checked`);
-  const decide = (decision: string) =>
-    act(`${OTHER}/duplicate-decision`, { groupId: LEAD, decision, combinedScore: 0.8 });
-  await decide('rejected');
-  await decide('recurrence');
-  await decide('rejected');
+  const decide = (decision: string, id: string, groupId: string) =>
+    act(`${id}/duplicate-decision`, { groupId, decision, combinedScore: 0.8 });
+  await decide('recurrence', OTHER, LEAD);
+  await decide('rejected', LEAD, OTHER);
   expect(queue.sent).toEqual([]);
 });
 
