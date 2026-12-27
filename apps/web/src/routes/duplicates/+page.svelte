@@ -1,14 +1,15 @@
 <script lang="ts">
 	import LocationRadiusCard from '#lib/components/LocationRadiusCard.svelte';
-	import { type DuplicateDecision, duplicates } from '#lib/state/duplicates.svelte.ts';
+	import { duplicates } from '#lib/state/duplicates.svelte.ts';
 	import { photos } from '#lib/state/photos.svelte.ts';
 
 	const item = $derived(duplicates.current);
 	$effect(() => duplicates.show(duplicates.currentIndex));
 
-	/** The second click of a double click can come after the first one was saved, on the next suggestion. */
-	const decide = (event: MouseEvent, decision: DuplicateDecision) =>
-		event.detail < 2 && duplicates.resolve(decision);
+	/** Holding Enter down clicks again and again, which would decide on the next suggestions too. */
+	const ignoreHeldEnter = (event: KeyboardEvent) => {
+		if (event.repeat && event.key === 'Enter') event.preventDefault();
+	};
 
 	// Strings, so the effect only reruns for other reports, not every time the reports change.
 	const newId = $derived(item?.newReport.code ?? '');
@@ -41,6 +42,8 @@
 			: 0
 	);
 </script>
+
+<svelte:window onkeydown={ignoreHeldEnter} />
 
 <div class="page-head">
 	<div>
@@ -121,14 +124,14 @@
 
 		<!-- Action bar -->
 		<div class="action-card">
-			<!-- Not `disabled`, which would take the keyboard focus away. They do nothing while saving. -->
+			<!-- Not `disabled`, which would take the keyboard focus away. They do nothing until it’s ready. -->
 			<div class="action-buttons">
 				{#if item.existingGroup.status !== 'Resolved'}
 					<button
 						type="button"
 						class="btn-primary"
-						aria-disabled={duplicates.saving}
-						onclick={(event) => decide(event, 'confirmed')}
+						aria-disabled={!duplicates.ready}
+						onclick={() => duplicates.resolve('confirmed')}
 					>
 						Confirm duplicate · merge into {item.existingGroup.code}
 					</button>
@@ -136,16 +139,16 @@
 				<button
 					type="button"
 					class="btn-secondary"
-					aria-disabled={duplicates.saving}
-					onclick={(event) => decide(event, 'rejected')}
+					aria-disabled={!duplicates.ready}
+					onclick={() => duplicates.resolve('rejected')}
 				>
 					Not a duplicate
 				</button>
 				<button
 					type="button"
 					class="btn-secondary"
-					aria-disabled={duplicates.saving}
-					onclick={(event) => decide(event, 'recurrence')}
+					aria-disabled={!duplicates.ready}
+					onclick={() => duplicates.resolve('recurrence')}
 				>
 					Recurrence of a fixed issue
 				</button>
@@ -158,7 +161,7 @@
 				<button
 					type="button"
 					class="btn-link"
-					aria-disabled={duplicates.saving}
+					aria-disabled={!duplicates.ready}
 					onclick={() => duplicates.resolve('skipped')}
 				>
 					Skip for now

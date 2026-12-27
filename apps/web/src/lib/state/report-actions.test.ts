@@ -13,7 +13,7 @@ import {
 	unreachable
 } from '#lib/testing/browser.ts';
 import { staff } from './auth.svelte.ts';
-import { duplicates } from './duplicates.svelte.ts';
+import { duplicates, PAUSE_MS } from './duplicates.svelte.ts';
 import { queue } from './queue.svelte.ts';
 import { reports, type ReportJson } from './reports.svelte.ts';
 
@@ -696,12 +696,15 @@ describe('a decision on a possible duplicate', () => {
 
 	const ROUTE = at('R/duplicate-decision');
 	const show = () => duplicates.show(duplicates.currentIndex);
+	const pause = () => vi.advanceTimersByTime(PAUSE_MS);
 	const suggested = () => duplicates.suggestions.map((s) => s.id);
 	beforeEach(async () => {
 		duplicates.skipped.clear();
 		api.answers[LIST] = list(...before);
 		await vi.advanceTimersByTimeAsync(POLL_MS);
+		duplicates.show(-1);
 		duplicates.show(0);
+		pause();
 		expect(suggested()).toEqual(['R->G', 'S->R']);
 	});
 
@@ -743,6 +746,7 @@ describe('a decision on a possible duplicate', () => {
 				await queue.setStatus('G', 'Resolved');
 				// S may be a duplicate of R, which is changing.
 				duplicates.show(1);
+				pause();
 				expect(duplicates.saving).toBe(true);
 				await duplicates.resolve('rejected');
 				expect(api.calls.filter((c) => c.route.startsWith('POST /api/staff'))).toHaveLength(1);
@@ -754,6 +758,19 @@ describe('a decision on a possible duplicate', () => {
 				show();
 				expect(duplicates.current?.newReport.code).toBe('S');
 				await settle();
+			});
+
+			it('isn’t made on the next one too by a second press', async () => {
+				api.answers[ROUTE] = changed(...answer);
+				api.answers[LIST] = list(...after);
+				await duplicates.resolve(decision);
+				show();
+				expect(duplicates.current?.newReport.code).toBe('S');
+				await duplicates.resolve(decision);
+				expect(api.calls.filter((c) => c.route.startsWith('POST /api/staff'))).toHaveLength(1);
+				expect([duplicates.saving, duplicates.ready]).toEqual([false, false]);
+				pause();
+				expect(duplicates.ready).toBe(true);
 			});
 
 			it('that’s refused says why, and loads what’s true now', async () => {
@@ -820,6 +837,7 @@ describe('a decision on a possible duplicate', () => {
 
 	it('that it isn’t one loads the list, as the answer is empty', async () => {
 		duplicates.show(1);
+		pause();
 		api.answers[at('S/duplicate-decision')] = changed();
 		api.answers[LIST] = list({ ...S, notDuplicateOf: ['R'] }, K, R, H, G);
 		await duplicates.resolve('rejected');
