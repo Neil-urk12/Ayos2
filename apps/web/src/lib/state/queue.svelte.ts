@@ -213,7 +213,7 @@ const statusCodes = Object.fromEntries(
 ) as Record<IssueStatus, StatusCode>;
 
 /** What to tell staff when a change didn't work; `what` completes "Couldn’t …". */
-function failureText(what: string, error: unknown) {
+export function failureText(what: string, error: unknown) {
 	const status = error instanceof ApiError ? error.status : null;
 	if (status === 401) return `Couldn’t ${what}: your session had ended.`;
 	if (status !== null && status >= 400 && status < 500)
@@ -294,7 +294,7 @@ class QueueState {
 	});
 
 	openIssue(id: string) {
-		this.#clearFeedback();
+		this.clearFeedback();
 		this.selectedIssueId = id;
 	}
 
@@ -305,17 +305,18 @@ class QueueState {
 	}
 
 	/** Clears what earlier changes said, unless others are still being saved: then it's added to. */
-	#clearFeedback() {
+	clearFeedback() {
 		if (Object.keys(this.saving).length === 0) this.feedback = null;
 	}
 
 	/** Says something that isn't about a change, or why there wasn't one. */
 	tell(text: string) {
-		this.#clearFeedback();
-		this.#say(text);
+		this.clearFeedback();
+		this.say(text);
 	}
 
-	#say(text: string) {
+	/** Adds how a change went to what's said about others. */
+	say(text: string) {
 		this.feedback = this.feedback ? `${this.feedback}\n${text}` : text;
 	}
 
@@ -327,14 +328,14 @@ class QueueState {
 	async #save(issueId: string, saving: Saving, what: string, body?: unknown) {
 		const groups = saving.groupId ? [issueId, saving.groupId] : [issueId];
 		if (groups.some((id) => this.saving[id])) return false;
-		this.#clearFeedback();
+		this.clearFeedback();
 		for (const id of groups) this.saving[id] = saving;
 		try {
 			await reports.change(issueId, saving.action, body);
 			return true;
 		} catch (error) {
 			console.warn(`[queue] Couldn’t ${what}:`, error);
-			this.#say(failureText(what, error));
+			this.say(failureText(what, error));
 			return false;
 		} finally {
 			for (const id of groups) delete this.saving[id];
@@ -359,7 +360,7 @@ class QueueState {
 		const body = { status: statusCodes[label], removed: this.#showsRemoved(issueId) };
 		if (await this.#save(issueId, { action: 'status' }, what, body))
 			// It may have been removed after they opened the menu, which stays open when a list comes in.
-			this.#say(
+			this.say(
 				body.removed
 					? `Restored ${issueId} and set its status to ${label}.`
 					: `Status set to ${label} on ${issueId}.`
@@ -406,7 +407,7 @@ class QueueState {
 		const saving: Saving = { action: 'unmerge', reportId: reportCode };
 		const what = `unmerge ${reportCode} from ${issueId}`;
 		if (await this.#save(issueId, saving, what, { reportId: reportCode }))
-			this.#say(`Unmerged ${reportCode} from ${issueId}.`);
+			this.say(`Unmerged ${reportCode} from ${issueId}.`);
 	}
 
 	/**
@@ -433,7 +434,7 @@ class QueueState {
 		const saving: Saving = { action: 'duplicate-decision', groupId };
 		const body = { groupId, decision, combinedScore };
 		if (!(await this.#save(reportId, saving, what, body))) return false;
-		this.#say(done);
+		this.say(done);
 		return true;
 	}
 
@@ -456,7 +457,7 @@ class QueueState {
 		// The API leaves a report alone that a colleague has removed already.
 		const shown = reports.byId(issueId)?.statusNote ?? note;
 		if (shown !== note) {
-			this.#say(
+			this.say(
 				`${issueId} had already been removed, so your reason wasn’t used. Reporters see: “${shown}”`
 			);
 			return true;
@@ -466,7 +467,7 @@ class QueueState {
 		const withMerged = merged
 			? ` and its ${merged} merged ${merged === 1 ? 'report' : 'reports'}`
 			: '';
-		this.#say(
+		this.say(
 			`Removed ${issueId}${withMerged}. It’s off the queue now; you can restore it from All reports.`
 		);
 		return true;
@@ -475,7 +476,7 @@ class QueueState {
 	/** Undoes removeIssue: puts back each report's status and note from before. */
 	async restoreIssue(issueId: string) {
 		if (await this.#save(issueId, { action: 'restore' }, `restore ${issueId}`))
-			this.#say(`Restored ${issueId}.`);
+			this.say(`Restored ${issueId}.`);
 	}
 
 	/**
@@ -489,7 +490,7 @@ class QueueState {
 			return;
 		// A colleague may have closed it before this page showed that. The API leaves the status alone.
 		const status = this.items.find((i) => i.id === issueId)?.status;
-		this.#say(
+		this.say(
 			status === 'Resolved' || status === 'Removed'
 				? `${issueId} had already been ${status.toLowerCase()}, so it isn’t open. Change its status to open it again.`
 				: `Kept ${issueId} open; the “Looks fixed” answers are marked as reviewed.`
@@ -500,7 +501,7 @@ class QueueState {
 	async markPhotosChecked(issueId: string) {
 		const what = `mark the photos on ${issueId} as checked`;
 		if (await this.#save(issueId, { action: 'photos-checked' }, what))
-			this.#say(`Marked the photos on ${issueId} as checked.`);
+			this.say(`Marked the photos on ${issueId} as checked.`);
 	}
 
 	/** Posts the update as the status note on every report in the group, or a new removal reason. */
@@ -527,7 +528,7 @@ class QueueState {
 		const draft = this.drafts[issueId];
 		if (draft?.text === note) this.discardDraft(issueId);
 		else if (draft) draft.over = note;
-		this.#say(`Update sent to ${everyReporter(issue.reports)} on ${issue.groupCode}.`);
+		this.say(`Update sent to ${everyReporter(issue.reports)} on ${issue.groupCode}.`);
 	}
 
 	exportCsv() {

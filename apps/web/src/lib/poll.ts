@@ -4,8 +4,8 @@ export const POLL_MS = 30_000;
 export interface Polling {
 	/** Stops for good, and drops the answer to a load that's under way. */
 	stop(): void;
-	/** Loads again now, and drops the answer to a load that's under way. */
-	refresh(): void;
+	/** Loads again now, and drops the answer to a load that's under way. Resolves when that's done. */
+	refresh(): Promise<void>;
 	/** Whether a load is under way. */
 	loading(): boolean;
 }
@@ -63,9 +63,9 @@ export function poll<T>(
 			document.removeEventListener('visibilitychange', run);
 			window.removeEventListener('online', run);
 		},
-		refresh() {
+		async refresh() {
 			drop();
-			if (!stopped) run();
+			if (!stopped) await run();
 		},
 		loading: () => current !== undefined
 	};
