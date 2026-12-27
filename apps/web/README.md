@@ -4,9 +4,6 @@ SvelteKit app for LGU staff: the priority queue, duplicate review, and the prior
 page. Built as a static single-page app (`build/`) that gets everything from the API in `apps/api`.
 See the root `README.md` for the whole monorepo.
 
-It's moving from Firebase to that API. Everything has moved except saving the weights, which says so
-without saving anything.
-
 ## Setup
 
 Set up the API first, as in `apps/api/README.md`, and leave it running with `pnpm api`. Then:
@@ -56,6 +53,10 @@ pnpm seed        # Firebase only: seed tips and settings/priority (scripts/seed.
   Deciding on a possible duplicate counts as a change to both groups.
 - A status change or an update says whether the page shows the report as removed, so the API can refuse
   it if a colleague removed or restored the report meanwhile.
+- `settings.save` in `src/lib/state/settings.svelte.ts` does the same for the priority weights and
+  thresholds, which only admins can change. The form in `src/lib/state/weights.svelte.ts` remembers
+  which settings it was filled from, so the API can refuse to save over a colleague's newer ones. The
+  person's edits then stay in the form until they choose to see the new settings.
 - If no answer comes, a change may still have been saved. Say that, not that it failed.
 
 ## Deploying
