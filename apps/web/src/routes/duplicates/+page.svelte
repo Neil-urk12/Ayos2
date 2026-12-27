@@ -59,8 +59,56 @@
 	<p class="empty">No duplicate suggestions right now.</p>
 {:else}
 <div class="review-grid">
-	<!-- Left column: Side-by-side report comparison + action bar -->
+	<!-- Left column: Action bar + side-by-side report comparison -->
 	<div class="left-stack">
+		<!-- Action bar. Above the reports, and with the button that isn't always there last, so that the
+		     next suggestion doesn't put another button under the mouse. -->
+		<div class="action-card">
+			<div class="nav-row">
+				<button type="button" class="btn-link" onclick={() => duplicates.previous()}>
+					← Previous suggestion
+				</button>
+				<span class="saving" role="status">{duplicates.saving ? 'Saving…' : ''}</span>
+				<button
+					type="button"
+					class="btn-link"
+					aria-disabled={!duplicates.ready}
+					onclick={() => duplicates.resolve('skipped')}
+				>
+					Skip for now
+				</button>
+			</div>
+			<!-- Not `disabled`, which would take the keyboard focus away. They do nothing until it’s ready. -->
+			<div class="action-buttons">
+				<button
+					type="button"
+					class="btn-secondary"
+					aria-disabled={!duplicates.ready}
+					onclick={() => duplicates.resolve('rejected')}
+				>
+					Not a duplicate
+				</button>
+				<button
+					type="button"
+					class="btn-secondary"
+					aria-disabled={!duplicates.ready}
+					onclick={() => duplicates.resolve('recurrence')}
+				>
+					Recurrence of a fixed issue
+				</button>
+				{#if item.existingGroup.status !== 'Resolved'}
+					<button
+						type="button"
+						class="btn-primary"
+						aria-disabled={!duplicates.ready}
+						onclick={() => duplicates.resolve('confirmed')}
+					>
+						Confirm duplicate · merge into {item.existingGroup.code}
+					</button>
+				{/if}
+			</div>
+		</div>
+
 		<div class="compare-grid">
 			<!-- New report card -->
 			<article class="report-card">
@@ -120,53 +168,6 @@
 					<p class="meta">Status: {item.existingGroup.status}</p>
 				</div>
 			</article>
-		</div>
-
-		<!-- Action bar -->
-		<div class="action-card">
-			<!-- Not `disabled`, which would take the keyboard focus away. They do nothing until it’s ready. -->
-			<div class="action-buttons">
-				{#if item.existingGroup.status !== 'Resolved'}
-					<button
-						type="button"
-						class="btn-primary"
-						aria-disabled={!duplicates.ready}
-						onclick={() => duplicates.resolve('confirmed')}
-					>
-						Confirm duplicate · merge into {item.existingGroup.code}
-					</button>
-				{/if}
-				<button
-					type="button"
-					class="btn-secondary"
-					aria-disabled={!duplicates.ready}
-					onclick={() => duplicates.resolve('rejected')}
-				>
-					Not a duplicate
-				</button>
-				<button
-					type="button"
-					class="btn-secondary"
-					aria-disabled={!duplicates.ready}
-					onclick={() => duplicates.resolve('recurrence')}
-				>
-					Recurrence of a fixed issue
-				</button>
-				<span class="saving" role="status">{duplicates.saving ? 'Saving…' : ''}</span>
-			</div>
-			<div class="nav-row">
-				<button type="button" class="btn-link" onclick={() => duplicates.previous()}>
-					← Previous suggestion
-				</button>
-				<button
-					type="button"
-					class="btn-link"
-					aria-disabled={!duplicates.ready}
-					onclick={() => duplicates.resolve('skipped')}
-				>
-					Skip for now
-				</button>
-			</div>
 		</div>
 	</div>
 
@@ -443,7 +444,7 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		margin-top: 10px;
+		margin-bottom: 12px;
 	}
 
 	.btn-link {
