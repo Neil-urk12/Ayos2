@@ -1,14 +1,23 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
+	import { staff } from '#lib/state/auth.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import { weights } from '#lib/state/weights.svelte.ts';
 
-	// Show what's saved, and refresh when that changes.
-	$effect(() => {
-		const current = settings.current;
-		untrack(() => weights.sync(current));
+	// Show what's saved, and refresh when that changes, or when they may not edit it any more. `pre`,
+	// so the page never says for a moment that there are newer settings than the ones it then shows.
+	$effect.pre(() => {
+		void [settings.current, staff.isAdmin];
+		untrack(() => weights.sync());
 	});
 	onDestroy(() => weights.close());
+
+	let saveButton: HTMLButtonElement;
+	function showNewer() {
+		weights.showSaved();
+		// The button for this goes away, and would take the keyboard focus with it.
+		saveButton.focus();
+	}
 </script>
 
 <svelte:head>
@@ -24,13 +33,20 @@
 	</div>
 
 	<div class="controls">
-		<button type="button" class="btn-secondary" onclick={() => weights.resetDefaults()}>
+		<!-- Not `disabled`, which would take the keyboard focus away. They do nothing meanwhile. -->
+		<button
+			type="button"
+			class="btn-secondary"
+			aria-disabled={!weights.editable}
+			onclick={() => weights.resetDefaults()}
+		>
 			Reset defaults
 		</button>
 		<button
 			type="button"
 			class="btn-primary"
-			disabled={!settings.loaded || !weights.isBalanced || weights.saving}
+			bind:this={saveButton}
+			aria-disabled={!weights.canSave}
 			onclick={() => weights.saveChanges()}
 		>
 			{weights.saving ? 'Saving…' : 'Save weights'}
@@ -38,14 +54,17 @@
 	</div>
 </div>
 
-{#if weights.savedNotice}
-	<div class="notice" class:error={weights.noticeIsError} role={weights.noticeIsError ? 'alert' : 'status'}>
-		<span>{weights.savedNotice}</span>
-		<button type="button" class="notice-close" onclick={() => (weights.savedNotice = null)}>
-			Dismiss
-		</button>
-	</div>
-{/if}
+<!-- Always there, so nothing moves under the mouse when it has something to say. -->
+<div class="form-state" role="status">
+	{#if !staff.isAdmin}
+		Only administrators can change these settings.
+	{:else if weights.outdated}
+		<strong>Someone else saved newer settings. Showing them replaces your changes.</strong>
+		<button type="button" onclick={showNewer}>Show them</button>
+	{:else if weights.edited}
+		Unsaved changes
+	{/if}
+</div>
 
 <div class="weights-grid">
 	<!-- Left column: Scoring factor sliders & numeric weights -->
@@ -78,6 +97,7 @@
 								max="1"
 								step="0.05"
 								bind:value={factor.weight}
+								readonly={!weights.editable}
 								class="num-input"
 							/>
 							<span class="pct-hint">{Math.round((factor.weight || 0) * 100)}%</span>
@@ -90,6 +110,7 @@
 						max="1"
 						step="0.05"
 						bind:value={factor.weight}
+						disabled={!weights.editable}
 						aria-label="{factor.label} slider"
 						class="range-slider"
 					/>
@@ -150,6 +171,7 @@
 						max="100"
 						step="1"
 						bind:value={weights.criticalThreshold}
+						readonly={!weights.editable}
 						class="num-input"
 					/>
 				</div>
@@ -166,6 +188,7 @@
 						max="0.99"
 						step="0.01"
 						bind:value={weights.duplicateScoreThreshold}
+						readonly={!weights.editable}
 						class="num-input"
 					/>
 				</div>
@@ -182,6 +205,7 @@
 						max="200"
 						step="5"
 						bind:value={weights.clusterRadiusMeters}
+						readonly={!weights.editable}
 						class="num-input"
 					/>
 				</div>
@@ -198,6 +222,7 @@
 						max="90"
 						step="1"
 						bind:value={weights.recurrenceWindowDays}
+						readonly={!weights.editable}
 						class="num-input"
 					/>
 				</div>
@@ -217,7 +242,7 @@
 		justify-content: space-between;
 		flex-wrap: wrap;
 		gap: 14px;
-		margin-bottom: 20px;
+		margin-bottom: 8px;
 	}
 
 	h1 {
@@ -256,55 +281,48 @@
 		color: #1e293b;
 	}
 
-	.btn-secondary:hover {
+	.btn-secondary:hover:not([aria-disabled='true']) {
 		background: #f1f5f9;
 	}
 
 	.btn-primary {
+		/* As wide while it says "Saving…", or a second click could land on the other button. */
+		min-width: 112px;
 		border: none;
 		background: #1d4ed8;
 		color: #ffffff;
 	}
 
-	.btn-primary:hover:not(:disabled) {
+	.btn-primary:hover:not([aria-disabled='true']) {
 		background: #1e40af;
 	}
 
-	.btn-primary:disabled {
+	.controls button[aria-disabled='true'] {
 		opacity: 0.5;
 		cursor: not-allowed;
 	}
 
-	.notice {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		background: #eff6ff;
-		border: 1px solid #bfdbfe;
-		color: #1e40af;
-		padding: 10px 14px;
-		border-radius: 8px;
-		font-size: 0.82rem;
-		margin-bottom: 16px;
+	.form-state {
+		min-height: 20px;
+		margin-bottom: 12px;
+		font-size: 0.8rem;
+		line-height: 20px;
+		color: #64748b;
 	}
 
-	.notice.error {
-		background: #fef2f2;
-		border-color: #fecaca;
+	.form-state strong {
 		color: #b91c1c;
 	}
 
-	.notice.error .notice-close {
-		color: #b91c1c;
-	}
-
-	.notice-close {
-		background: transparent;
+	.form-state button {
+		padding: 0;
 		border: none;
+		background: transparent;
 		color: #1d4ed8;
+		font: inherit;
 		font-weight: 600;
+		text-decoration: underline;
 		cursor: pointer;
-		font-size: 0.78rem;
 	}
 
 	.weights-grid {
@@ -428,10 +446,18 @@
 		text-align: right;
 	}
 
+	.num-input:read-only {
+		background: #f1f5f9;
+	}
+
 	.range-slider {
 		width: 100%;
 		accent-color: #1d4ed8;
 		cursor: pointer;
+	}
+
+	.range-slider:disabled {
+		cursor: not-allowed;
 	}
 
 	.warn-box {

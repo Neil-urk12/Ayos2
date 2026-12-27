@@ -1,4 +1,5 @@
-import { poll } from '#lib/poll.ts';
+import { ApiError } from '#lib/api.ts';
+import { poll, type Polling } from '#lib/poll.ts';
 import { staff } from './auth.svelte.ts';
 
 /**
@@ -37,9 +38,11 @@ class SettingsState {
 	/** Set while they have never loaded, so scores rest on the defaults. */
 	error = $state<string | null>(null);
 
+	#polling: Polling | null = null;
+
 	/** Starts polling; returns a function that stops. Call once signed in as staff. */
 	start() {
-		const { stop } = poll(
+		const polling = poll(
 			(signal) => staff.request<SavedSettings>('/api/settings', { signal }),
 			(saved) => {
 				this.error = null;
@@ -55,7 +58,34 @@ class SettingsState {
 						'Couldn’t load the priority settings. Scores use the default weights for now.';
 			}
 		);
-		return stop;
+		this.#polling = polling;
+		return () => {
+			polling.stop();
+			this.#polling = null;
+		};
+	}
+
+	/**
+	 * Saves the settings and uses them at once. `next` has the updatedAt of the ones it's based on, so
+	 * the API can refuse it if someone else saved since. Throws if it didn't work, or may not have, and
+	 * then loads the settings again. When they were CHANGED, it throws once it has the new ones.
+	 */
+	async save(next: SavedSettings) {
+		try {
+			const saved = await staff.request<SavedSettings>('/api/settings', {
+				method: 'PUT',
+				body: next
+			});
+			// A poll during the save can already have brought what a colleague saved after it.
+			if (saved.updatedAt! > (this.current.updatedAt ?? '')) this.current = saved;
+			// One that's still on its way may have the settings from before.
+			if (this.#polling?.loading()) this.#polling.refresh();
+			return saved;
+		} catch (error) {
+			const loaded = staff.signedIn && this.#polling?.refresh();
+			if (error instanceof ApiError && error.code === 'CHANGED') await loaded;
+			throw error;
+		}
 	}
 }
 

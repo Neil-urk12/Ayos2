@@ -1,4 +1,6 @@
-import { priorityScore } from './queue.svelte.ts';
+import { ApiError } from '#lib/api.ts';
+import { staff } from './auth.svelte.ts';
+import { failureText, priorityScore, queue } from './queue.svelte.ts';
 import {
 	DEFAULT_SETTINGS,
 	settings,
@@ -6,15 +8,21 @@ import {
 	type Settings
 } from './settings.svelte.ts';
 
-/** What admins are told instead of the weights being saved, until that's connected to the API. */
-export const NOT_SAVED = 'Not saved. Saving the weights still has to be moved to the new server.';
-
 export interface WeightFactor {
 	/** Same keys as the settings' `weights`. */
 	id: keyof Settings['weights'];
 	label: string;
 	description: string;
 	weight: number; // 0.00 – 1.00
+}
+
+/** Whether two settings have the same values, whenever they were saved. */
+function same(a: Settings, b: Settings) {
+	const values = ({ weights: w, criticalThreshold, duplicates: d }: Settings) => [
+		...[w.severity, w.safety, w.age, w.reports, criticalThreshold],
+		...[d.radiusMeters, d.windowDays, d.threshold, d.distanceWeight, d.timeWeight, d.imageWeight]
+	];
+	return values(a).join() === values(b).join();
 }
 
 class WeightsState {
@@ -49,8 +57,6 @@ class WeightsState {
 	duplicateScoreThreshold = $state(DEFAULT_SETTINGS.duplicates.threshold);
 	clusterRadiusMeters = $state(DEFAULT_SETTINGS.duplicates.radiusMeters);
 	recurrenceWindowDays = $state(DEFAULT_SETTINGS.duplicates.windowDays);
-	savedNotice = $state<string | null>(null);
-	noticeIsError = $state(false);
 	saving = $state(false);
 
 	totalWeight = $derived(
@@ -69,33 +75,88 @@ class WeightsState {
 	});
 
 	/**
-	 * The saved settings that the form was filled from. Saving has to start from these, not from
+	 * The saved settings that the form was filled from. Saving starts from these, not from
 	 * settings.current: their updatedAt is how the API notices that someone else saved meanwhile.
 	 */
-	#base: SavedSettings | null = null;
+	#base = $state.raw<SavedSettings | null>(null);
+	/** What was sent since then. Without an answer, any of it may have been saved. */
+	#sent: Settings[] = [];
+	#open = false;
 
 	/** Whether the form says something else than the settings it was filled from. */
-	#edited(base: Settings) {
-		return (
-			this.factors.some((f) => f.weight !== base.weights[f.id]) ||
-			this.criticalThreshold !== base.criticalThreshold ||
-			this.duplicateScoreThreshold !== base.duplicates.threshold ||
-			this.clusterRadiusMeters !== base.duplicates.radiusMeters ||
-			this.recurrenceWindowDays !== base.duplicates.windowDays
-		);
+	edited = $derived(this.#base !== null && !same(this.#form(this.#base), this.#base));
+
+	/** Until the API answers, the form holds defaults; saving them would overwrite real values. */
+	editable = $derived(settings.loaded && staff.isAdmin);
+
+	canSave = $derived(this.editable && this.edited && this.isBalanced && !this.saving);
+
+	/** Whether the form still starts from older settings, because it had unsaved edits. */
+	outdated = $derived(
+		!this.saving && this.#base !== null && this.#base.updatedAt !== settings.current.updatedAt
+	);
+
+	/**
+	 * Shows the saved settings in the form, unless that would wipe unsaved edits. The page calls it
+	 * when it opens, and when the settings or the person's role change.
+	 */
+	sync() {
+		this.#open = true;
+		// How the save went comes first. It calls this again.
+		if (this.saving) return;
+		const { current } = settings;
+		if (this.outdated && this.#sent.some((sent) => same(sent, current))) {
+			this.#startFrom(current);
+			queue.tell(
+				this.edited
+					? 'The priority weights were saved after all, but not what you changed since.'
+					: 'The priority weights were saved after all.'
+			);
+		}
+		if (this.edited) {
+			// When they signed out, the page is about to close.
+			if (staff.isAdmin || !staff.signedIn) return;
+			// They can't save them any more, and would take them for the real settings.
+			queue.tell(
+				'Your unsaved changes to the priority weights were removed: you’re no longer an administrator.'
+			);
+		}
+		this.showSaved();
 	}
 
-	/** Shows the saved settings in the form, unless that would wipe unsaved edits. */
-	sync(saved: SavedSettings) {
-		if (this.#base && this.#edited(this.#base)) return;
-		this.#base = saved;
-		this.#fill(saved);
+	/** Shows the saved settings in place of what's in the form. */
+	showSaved() {
+		this.#startFrom(settings.current);
+		this.#fill(settings.current);
 	}
 
-	/** Forgets unsaved edits when the page closes: back on it, they'd look like what's saved. */
+	/**
+	 * Forgets unsaved edits when the page closes: back on it, they'd look like what's saved. While
+	 * they're being saved they stay, for if the person comes back before the answer.
+	 */
 	close() {
-		this.#base = null;
-		this.savedNotice = null;
+		this.#open = false;
+		if (!this.saving) this.#startFrom(null);
+	}
+
+	#startFrom(saved: SavedSettings | null) {
+		this.#base = saved;
+		this.#sent = [];
+	}
+
+	/** What's in the form, with the rest from the settings it was filled from. */
+	#form(base: SavedSettings): SavedSettings {
+		return {
+			weights: Object.fromEntries(this.factors.map((f) => [f.id, f.weight])) as Settings['weights'],
+			criticalThreshold: this.criticalThreshold,
+			duplicates: {
+				...base.duplicates,
+				threshold: this.duplicateScoreThreshold,
+				radiusMeters: this.clusterRadiusMeters,
+				windowDays: this.recurrenceWindowDays
+			},
+			updatedAt: base.updatedAt
+		};
 	}
 
 	#fill(s: Settings) {
@@ -108,22 +169,20 @@ class WeightsState {
 		this.recurrenceWindowDays = s.duplicates.windowDays;
 	}
 
+	/** Only what the page shows. */
 	resetDefaults() {
+		if (!this.editable) return;
 		this.#fill(DEFAULT_SETTINGS);
-		this.notify('Default weights restored. Save to apply them.');
+		queue.tell(
+			this.edited
+				? 'Filled in the default values. They aren’t used until you save them.'
+				: 'The saved values are the default ones already.'
+		);
 	}
 
-	notify(message: string, isError = false) {
-		this.savedNotice = message;
-		this.noticeIsError = isError;
-	}
-
-	/**
-	 * Doesn't reach the API yet: PUT /api/settings with every field and the updatedAt of #base. That
-	 * includes duplicates.distanceWeight, timeWeight and imageWeight, which this page doesn't show.
-	 * It answers with the new updatedAt, or 409 CHANGED if someone else saved since.
-	 */
+	/** Says how it went where every page shows it, as they may leave this one before the answer. */
 	async saveChanges() {
+		if (!this.editable || !this.edited || this.saving) return;
 		// Same ranges as the page's inputs. Typed values skip min/max, and empty ones bind as null.
 		const checks: [unknown, number, number][] = [
 			...this.factors.map((f): [unknown, number, number] => [f.weight, 0, 1]),
@@ -135,15 +194,48 @@ class WeightsState {
 		const inRange = ([v, min, max]: [unknown, number, number]) =>
 			typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 		if (!checks.every(inRange)) {
-			this.notify(
-				'Values out of range: weights 0–1, critical cutoff 50–100, match score 0.50–0.99, radius 10–200 m, window 7–90 days.',
-				true
+			queue.tell(
+				'Values out of range: weights 0–1, critical cutoff 50–100, match score 0.50–0.99, radius 10–200 m, window 7–90 days.'
 			);
 			return;
 		}
-		// Until the API answers, the form holds defaults; saving them would overwrite real values.
-		if (!settings.loaded || !this.isBalanced || this.saving) return;
-		this.notify(NOT_SAVED, true);
+		if (!this.isBalanced) return;
+		const next = this.#form(this.#base!);
+		this.saving = true;
+		queue.clearFeedback();
+		try {
+			// What they changed since is an edit of what's saved now.
+			this.#startFrom(await this.#save(next));
+			queue.say('Saved the priority weights.');
+		} catch (error) {
+			console.warn('[weights] Couldn’t save the settings:', error);
+			queue.say(
+				error instanceof ApiError && error.code === 'CHANGED'
+					? 'Couldn’t save the priority weights: someone else saved newer settings meanwhile.'
+					: failureText('save the priority weights', error)
+			);
+		} finally {
+			this.saving = false;
+			if (this.#open) this.sync();
+			else this.close();
+		}
+	}
+
+	async #save(next: SavedSettings): Promise<SavedSettings> {
+		this.#sent.push(next);
+		try {
+			return await settings.save(next);
+		} catch (error) {
+			const { current } = settings;
+			if (current.updatedAt === next.updatedAt) throw error;
+			// It was saved: the answer got lost, or it was an earlier try that worked.
+			if (same(current, next)) return current;
+			// What they saved before was in the way, not a colleague's change. They hadn't had an answer.
+			const own = this.#sent.some((sent) => same(sent, current));
+			if (own && error instanceof ApiError && error.code === 'CHANGED')
+				return this.#save({ ...next, updatedAt: current.updatedAt });
+			throw error;
+		}
 	}
 }
 
