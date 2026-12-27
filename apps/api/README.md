@@ -2,7 +2,7 @@
 
 The backend for the resident app and the staff dashboard: Hono on Cloudflare Workers, Drizzle on
 Turso (SQLite), and Better Auth for accounts. It replaces Firebase in phases: the dashboard uses
-it, except for saving settings, and the app still uses Firebase.
+it, and the app still uses Firebase.
 
 ## Setup
 
