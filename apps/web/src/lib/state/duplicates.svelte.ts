@@ -198,6 +198,9 @@ export function findSuggestions(
 	return suggestions;
 }
 
+/** How long a suggestion is on screen before staff can decide on it. */
+export const PAUSE_MS = 500;
+
 class DuplicateReviewState {
 	/** Suggestions skipped or decided on since the page was loaded, as "reportId->groupId". */
 	skipped = new SvelteSet<string>();
@@ -235,6 +238,12 @@ class DuplicateReviewState {
 		)
 	);
 
+	/** Set when a suggestion has only just appeared, maybe under the second press of a double click. */
+	#justShown = $state(false);
+	#pause: ReturnType<typeof setTimeout> | undefined;
+	/** Whether staff can decide on the suggestion, or skip it. */
+	ready = $derived(!this.saving && !this.#justShown);
+
 	/** Stays on the suggestion at `index`. The page calls it with the one it's showing. */
 	show(index: number) {
 		this.#lastIndex = index;
@@ -247,6 +256,9 @@ class DuplicateReviewState {
 		if (groupId === this.#groupId) return;
 		this.#groupId = groupId;
 		this.activePhotoIndex = 0;
+		this.#justShown = true;
+		clearTimeout(this.#pause);
+		this.#pause = setTimeout(() => (this.#justShown = false), PAUSE_MS);
 	}
 
 	/** "Oldest waiting 6 h" for the queue KPI, or null when nothing is waiting. */
@@ -272,7 +284,7 @@ class DuplicateReviewState {
 	/** Skipping only hides the suggestion until the page is reloaded. The others are saved. */
 	async resolve(decision: DuplicateDecision) {
 		const target = this.current;
-		if (!target || this.saving) return;
+		if (!target || !this.ready) return;
 		const [reportId, groupId] = [target.newReport.code, target.existingGroup.code];
 		if (decision === 'skipped') queue.tell(`Skipped ${reportId} for now.`);
 		else {

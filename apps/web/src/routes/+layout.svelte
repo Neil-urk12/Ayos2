@@ -50,13 +50,21 @@
 	<div class="shell">
 		<Sidebar />
 		<main class="workspace">
-			{#if reports.error}
-				<div class="load-error" role="alert">{reports.error}</div>
-			{/if}
-			{#if settings.error}
-				<div class="load-error" role="alert">{settings.error}</div>
-			{/if}
+			<div class="page">
+				{#if reports.error}
+					<div class="load-error" role="alert">{reports.error}</div>
+				{/if}
+				{#if settings.error}
+					<div class="load-error" role="alert">{settings.error}</div>
+				{/if}
+				{#if loaded}
+					{@render children()}
+				{:else if !reports.error}
+					<p class="loading" role="status">Loading reports…</p>
+				{/if}
+			</div>
 			<!-- Here rather than on the page that made the change: they may have left it before the answer. -->
+			<!-- Below the page: above it, it would move the buttons, and put another one under the mouse. -->
 			<!-- The status is always there: screen readers may skip one that's added along with its text. -->
 			<div class:feedback={queue.feedback}>
 				<div role="status">{queue.feedback}</div>
@@ -64,11 +72,6 @@
 					<button type="button" onclick={() => (queue.feedback = null)} aria-label="Dismiss">✕</button>
 				{/if}
 			</div>
-			{#if loaded}
-				{@render children()}
-			{:else if !reports.error}
-				<p class="loading" role="status">Loading reports…</p>
-			{/if}
 		</main>
 	</div>
 {:else if staff.waiting}
@@ -90,7 +93,16 @@
 	.workspace {
 		flex: 1;
 		min-width: 0;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.page {
+		flex: 1;
+		min-height: 0;
 		overflow-y: auto;
+		/* A scrollbar can come with the feedback. Without room for it, it would move things too. */
+		scrollbar-gutter: stable;
 		padding: 28px 32px;
 	}
 
@@ -104,18 +116,12 @@
 		font-size: 0.82rem;
 	}
 
-	/* Stays in view, as the button that was pressed can be far down the page. */
 	.feedback {
-		position: sticky;
-		/* Counted from inside the padding. */
-		top: -20px;
-		/* Above the map, whose layers go up to 1000. */
-		z-index: 1100;
 		display: flex;
 		align-items: flex-start;
 		justify-content: space-between;
 		gap: 12px;
-		margin-bottom: 14px;
+		margin: 14px 32px;
 		padding: 9px 14px;
 		border-radius: 7px;
 		border: 1px solid #bfdbfe;

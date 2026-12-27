@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { reportJson } from '#lib/testing/browser.ts';
-import { duplicates, findSuggestions } from './duplicates.svelte.ts';
+import { duplicates, findSuggestions, PAUSE_MS } from './duplicates.svelte.ts';
 import { queue } from './queue.svelte.ts';
 import { DAY_MS, reports, toReportDoc, type ReportDoc } from './reports.svelte.ts';
 import { DEFAULT_SETTINGS, settings } from './settings.svelte.ts';
@@ -124,11 +124,18 @@ describe('going through the suggestions', () => {
 		return `${current?.newReport.code} ${displayNumber} of ${totalCount}`;
 	};
 
+	const pause = () => vi.advanceTimersByTime(PAUSE_MS);
+
 	beforeEach(() => {
+		vi.useFakeTimers();
 		duplicates.skipped.clear();
-		duplicates.show(0);
+		duplicates.show(-1);
 		reports.docs = [3, 2, 1].map((age) => report(`R${age}`, age * DAY_MS)).concat(group);
 		duplicates.show(0);
+		pause();
+	});
+	afterEach(() => {
+		vi.useRealTimers();
 	});
 
 	it('stays on the same report when the list changes around it', () => {
@@ -149,9 +156,33 @@ describe('going through the suggestions', () => {
 		expect(shown()).toBe('R1 2 of 2');
 		reports.docs = reports.docs.map((d) => (d.id === 'R1' ? { ...d, recurrenceOf: 'G' } : d));
 		expect(shown()).toBe('R3 1 of 1');
+		pause();
 		await duplicates.resolve('skipped');
 		expect(queue.feedback).toBe('Skipped R3 for now.');
 		expect(shown()).toBe('undefined 0 of 0');
+	});
+
+	it('takes no decision on one that has only just appeared', async () => {
+		const skip = async () => {
+			await duplicates.resolve('skipped');
+			show();
+			return [...duplicates.skipped];
+		};
+		expect(await skip()).toEqual(['R3->G']);
+		// The second press of a double click.
+		vi.advanceTimersByTime(PAUSE_MS - 1);
+		expect(duplicates.ready).toBe(false);
+		expect(await skip()).toEqual(['R3->G']);
+		// The pause starts over for another one, but not when a list comes in.
+		duplicates.previous();
+		expect(shown()).toBe('R1 2 of 2');
+		vi.advanceTimersByTime(PAUSE_MS - 1);
+		reports.docs = [...reports.docs];
+		show();
+		expect(duplicates.ready).toBe(false);
+		vi.advanceTimersByTime(1);
+		expect(duplicates.ready).toBe(true);
+		expect(await skip()).toHaveLength(2);
 	});
 
 	it('keeps showing the same group when another one matches better meanwhile', async () => {
