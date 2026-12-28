@@ -13,7 +13,7 @@ import {
 	signedOut,
 	unreachable
 } from '#lib/testing/browser.ts';
-import type { SavedSettings } from './settings.svelte.ts';
+import { DEFAULT_SETTINGS, type SavedSettings } from './settings.svelte.ts';
 
 vi.mock('$app/env/public', () => ({ PUBLIC_API_URL: '' }));
 
@@ -45,7 +45,7 @@ const THEIRS = {
 const DONE = 'Saved the priority weights.';
 const CONFLICT = 'Couldn’t save the priority weights: someone else saved newer settings meanwhile.';
 const LOST =
-	'Tried to save the priority weights, but the server didn’t answer, so it may or may not have been saved. Check what this page shows once it has refreshed before you try again.';
+	'Tried to save the priority weights, but the server didn’t answer, so it may or may not have been saved. Try again if the Priority weights page has unsaved changes or still shows the old values.';
 
 let staff: (typeof import('./auth.svelte.ts'))['staff'];
 let settings: (typeof import('./settings.svelte.ts'))['settings'];
@@ -199,6 +199,28 @@ describe('the weights form', () => {
 		});
 		weights.resetDefaults();
 		expect(queue.feedback).toBe('The saved values are the default ones already.');
+
+		// The form was filled from the defaults, but they aren't what's saved now.
+		weights.criticalThreshold = 90;
+		store(THEIRS);
+		await nextPoll();
+		weights.resetDefaults();
+		expect(queue.feedback).toMatch('They aren’t used until you save them.');
+		// And the other way around.
+		store({ ...SAVED, ...DEFAULT_SETTINGS });
+		await nextPoll();
+		weights.resetDefaults();
+		expect(queue.feedback).toBe('The saved values are the default ones already.');
+	});
+
+	it('doesn’t fill in the defaults during a save, which would seem to save them', async () => {
+		weights.criticalThreshold = 90;
+		const arrive = hold(PUT, save);
+		const saving = weights.saveChanges();
+		weights.resetDefaults();
+		await arrive();
+		await saving;
+		expect([state(), queue.feedback]).toEqual([clean(90), DONE]);
 	});
 });
 
@@ -252,6 +274,10 @@ describe('saving the weights', () => {
 
 	it.each([
 		['out of range', () => (weights.criticalThreshold = 101), /^Values out of range/],
+		['with a radius over 200', () => (weights.clusterRadiusMeters = 201), /^Values out of range/],
+		['with a radius under 10', () => (weights.clusterRadiusMeters = 9), /^Values out of range/],
+		['with a score over 0.99', () => (weights.duplicateScoreThreshold = 1), /^Values out of range/],
+		['with a score under 0.5', () => (weights.duplicateScoreThreshold = 0.4), /^Values out of/],
 		['emptied', () => (weights.clusterRadiusMeters = null!), /^Values out of range/],
 		['not adding up to 1', () => (weights.factors[0].weight = 0.5), /^$/]
 	])('sends nothing with values %s', async (_, edit, told) => {
@@ -349,10 +375,10 @@ describe('newer settings from a colleague', () => {
 });
 
 describe('no answer to a save', () => {
-	/** The API saves it, and then the connection fails. */
+	/** When the API saves it, the connection fails after that. A refusal does arrive. */
 	const saveUnheard = () => {
-		save();
-		return unreachable();
+		const response = save();
+		return response.ok ? unreachable() : response;
 	};
 
 	it('says that it may have been saved, and then that it was', async () => {
@@ -377,9 +403,15 @@ describe('no answer to a save', () => {
 		expect([state(), queue.feedback]).toEqual([clean(90), DONE]);
 	});
 
-	it('is no conflict with what they changed since', async () => {
+	it.each([
+		['the connection', unreachable],
+		['the API', () => json({ code: 'X', message: 'No.' }, 500)]
+	])('because %s failed is no conflict with what they changed since', async (_, fail) => {
 		weights.criticalThreshold = 90;
-		api.answers[PUT] = saveUnheard;
+		api.answers[PUT] = () => {
+			save();
+			return fail();
+		};
 		const saving = weights.saveChanges();
 		weights.criticalThreshold = 95;
 		await saving;
@@ -409,16 +441,36 @@ describe('no answer to a save', () => {
 		expect([stored.criticalThreshold, saves]).toEqual([next, count]);
 	});
 
-	it('is a conflict when a colleague has saved on top of it', async () => {
+	it('to a second save either says so, and then that it was saved', async () => {
 		weights.criticalThreshold = 90;
 		api.answers[PUT] = saveUnheard;
 		api.answers[GET] = unreachable;
 		await weights.saveChanges();
-		store(THEIRS);
+		await settle();
+		api.answers[GET] = () => json(stored);
+		weights.criticalThreshold = 95;
+		await weights.saveChanges();
+		expect([state(), queue.feedback]).toEqual([unsaved(95), LOST]);
+		await settle();
+		expect([state(), queue.feedback]).toEqual([
+			clean(95),
+			'The priority weights were saved after all.'
+		]);
+	});
+
+	it.each([
+		['something else', THEIRS],
+		['the same, except for what the page doesn’t show', { ...THEIRS, criticalThreshold: 90 }]
+	])('is a conflict when a colleague has saved %s on top of it', async (_, theirs) => {
+		weights.criticalThreshold = 90;
+		api.answers[PUT] = saveUnheard;
+		api.answers[GET] = unreachable;
+		await weights.saveChanges();
+		store(theirs);
 		api.answers[PUT] = save;
 		api.answers[GET] = () => json(stored);
 		await weights.saveChanges();
-		expect([stored.criticalThreshold, queue.feedback]).toEqual([60, CONFLICT]);
+		expect([stored.duplicates, queue.feedback]).toEqual([THEIRS.duplicates, CONFLICT]);
 		expect(state()).toEqual({ cutoff: 90, edited: true, outdated: true });
 	});
 });
@@ -435,6 +487,25 @@ describe('a save that’s refused', () => {
 		await settle();
 		expect(queue.feedback).toMatch(told);
 		expect([state(), weights.canSave]).toEqual([unsaved(90), true]);
+	});
+
+	it.each([
+		['by the API', () => (api.answers[PUT] = json({ code: 'X', message: 'No.' }, 429))],
+		['for a conflict', () => store(THEIRS)]
+	])('%s isn’t taken for saved when a colleague saves the same', async (_, refuse) => {
+		weights.criticalThreshold = 90;
+		refuse();
+		await weights.saveChanges();
+		await settle();
+		const told = queue.feedback;
+		store({ ...SAVED, criticalThreshold: 90 });
+		await nextPoll();
+		expect(state()).toEqual({ cutoff: 90, edited: true, outdated: true });
+		expect(queue.feedback).toBe(told);
+		api.answers[PUT] = save;
+		weights.criticalThreshold = 95;
+		await weights.saveChanges();
+		expect([stored.criticalThreshold, queue.feedback]).toEqual([90, CONFLICT]);
 	});
 
 	it('because their session ended says so, and nothing is kept', async () => {

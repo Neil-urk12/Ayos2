@@ -37,7 +37,7 @@
 		<button
 			type="button"
 			class="btn-secondary"
-			aria-disabled={!weights.editable}
+			aria-disabled={!weights.editable || weights.saving}
 			onclick={() => weights.resetDefaults()}
 		>
 			Reset defaults

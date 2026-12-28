@@ -79,8 +79,8 @@ class WeightsState {
 	 * settings.current: their updatedAt is how the API notices that someone else saved meanwhile.
 	 */
 	#base = $state.raw<SavedSettings | null>(null);
-	/** What was sent since then. Without an answer, any of it may have been saved. */
-	#sent: Settings[] = [];
+	/** What they saved since then without an answer. One of these may have been saved. */
+	#unanswered: Settings[] = [];
 	#open = false;
 
 	/** Whether the form says something else than the settings it was filled from. */
@@ -105,7 +105,7 @@ class WeightsState {
 		// How the save went comes first. It calls this again.
 		if (this.saving) return;
 		const { current } = settings;
-		if (this.outdated && this.#sent.some((sent) => same(sent, current))) {
+		if (this.outdated && this.#unanswered.some((sent) => same(sent, current))) {
 			this.#startFrom(current);
 			queue.tell(
 				this.edited
@@ -141,7 +141,7 @@ class WeightsState {
 
 	#startFrom(saved: SavedSettings | null) {
 		this.#base = saved;
-		this.#sent = [];
+		this.#unanswered = [];
 	}
 
 	/** What's in the form, with the rest from the settings it was filled from. */
@@ -171,12 +171,14 @@ class WeightsState {
 
 	/** Only what the page shows. */
 	resetDefaults() {
-		if (!this.editable) return;
+		// Not during a save, which would then seem to have saved the defaults.
+		if (!this.editable || this.saving) return;
 		this.#fill(DEFAULT_SETTINGS);
+		const { current } = settings;
 		queue.tell(
-			this.edited
-				? 'Filled in the default values. They aren’t used until you save them.'
-				: 'The saved values are the default ones already.'
+			same(this.#form(current), current)
+				? 'The saved values are the default ones already.'
+				: 'Filled in the default values. They aren’t used until you save them.'
 		);
 	}
 
@@ -212,7 +214,12 @@ class WeightsState {
 			queue.say(
 				error instanceof ApiError && error.code === 'CHANGED'
 					? 'Couldn’t save the priority weights: someone else saved newer settings meanwhile.'
-					: failureText('save the priority weights', error)
+					: failureText(
+							'save the priority weights',
+							error,
+							// Also right on another page. Trying again never overwrites a colleague's settings.
+							'Try again if the Priority weights page has unsaved changes or still shows the old values.'
+						)
 			);
 		} finally {
 			this.saving = false;
@@ -222,18 +229,21 @@ class WeightsState {
 	}
 
 	async #save(next: SavedSettings): Promise<SavedSettings> {
-		this.#sent.push(next);
 		try {
 			return await settings.save(next);
 		} catch (error) {
+			const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
+			if (!refused) this.#unanswered.push(next);
 			const { current } = settings;
 			if (current.updatedAt === next.updatedAt) throw error;
 			// It was saved: the answer got lost, or it was an earlier try that worked.
 			if (same(current, next)) return current;
 			// What they saved before was in the way, not a colleague's change. They hadn't had an answer.
-			const own = this.#sent.some((sent) => same(sent, current));
-			if (own && error instanceof ApiError && error.code === 'CHANGED')
+			const own = this.#unanswered.some((sent) => same(sent, current));
+			if (own && error instanceof ApiError && error.code === 'CHANGED') {
+				this.#startFrom(current);
 				return this.#save({ ...next, updatedAt: current.updatedAt });
+			}
 			throw error;
 		}
 	}
