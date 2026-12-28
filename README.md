@@ -15,6 +15,9 @@ The backend is moving from Firebase (Auth, Firestore, Storage) to `apps/api`, se
 [its README](apps/api/README.md). The dashboard uses the API. The mobile app still uses
 Firebase, so what residents report there doesn't show up in the dashboard.
 
+The API and the dashboard are deployed together, on one address: see
+[Deploying](apps/api/README.md#deploying).
+
 ## Setup
 
 Requires Node and pnpm.
