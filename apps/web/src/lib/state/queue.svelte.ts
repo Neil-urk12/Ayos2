@@ -212,15 +212,22 @@ const statusCodes = Object.fromEntries(
 	Object.entries(statusLabels).map(([code, label]) => [label, code])
 ) as Record<IssueStatus, StatusCode>;
 
-/** What to tell staff when a change didn't work; `what` completes "Couldn’t …". */
-export function failureText(what: string, error: unknown) {
+/**
+ * What to tell staff when a change didn't work; `what` completes "Couldn’t …". `next` is what they
+ * can do when it isn't known whether it worked.
+ */
+export function failureText(
+	what: string,
+	error: unknown,
+	next = 'Check what this page shows once it has refreshed before you try again.'
+) {
 	const status = error instanceof ApiError ? error.status : null;
 	if (status === 401) return `Couldn’t ${what}: your session had ended.`;
 	if (status !== null && status >= 400 && status < 500)
 		return `Couldn’t ${what}: ${(error as ApiError).message}`;
 	// The API may have saved it before the connection, or the API itself, failed.
 	const why = status === 0 ? 'the server didn’t answer' : 'something went wrong on the server';
-	return `Tried to ${what}, but ${why}, so it may or may not have been saved. Check what this page shows once it has refreshed before you try again.`;
+	return `Tried to ${what}, but ${why}, so it may or may not have been saved. ${next}`;
 }
 
 class QueueState {
