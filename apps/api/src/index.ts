@@ -1,5 +1,6 @@
 import { createApp } from './app.ts';
 import { createAuth } from './auth.ts';
+import { dashboardPage } from './dashboard.ts';
 import { createDatabase } from './db/client.ts';
 import { runJobs, type Job, type Jobs } from './jobs.ts';
 
@@ -13,7 +14,8 @@ const queues = (env: Env): Jobs => ({
 
 const app = createApp((env: Env) => {
   const db = createDatabase(env);
-  const webOrigins = env.WEB_ORIGINS.split(',')
+  // Once deployed, the dashboard is on the API's own address.
+  const webOrigins = [new URL(env.BETTER_AUTH_URL).origin, ...env.WEB_ORIGINS.split(',')]
     .map((origin) => origin.trim())
     .filter(Boolean);
   const auth = createAuth({
@@ -35,7 +37,9 @@ const app = createApp((env: Env) => {
 
 export default {
   fetch(request, env, ctx) {
-    const answer = Promise.resolve(app.fetch(request, env, ctx));
+    const answer = dashboardPage(request, env.ASSETS).then(
+      (page) => page ?? app.fetch(request, env, ctx),
+    );
     // Finishes even if the client disconnects. Otherwise the request can stop half-way, leaving a
     // file without its row, or a transaction that keeps every other change waiting.
     ctx.waitUntil(answer.catch(() => {}));

@@ -1,0 +1,14 @@
+# Headers for the dashboard's files once deployed. Cloudflare reads this; it isn't served itself.
+# The API's answers aren't affected.
+
+/*
+  # Staff act with one click, so another site mustn't be able to show the dashboard under its own.
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  # OpenStreetMap refuses map tiles without the Referer header, so don't use no-referrer here.
+  Referrer-Policy: strict-origin-when-cross-origin
+
+# These have a hash of their contents in their name. Everything else is checked for a new version
+# every time, which is Cloudflare's default.
+/_app/immutable/*
+  Cache-Control: public, max-age=31536000, immutable
