@@ -191,38 +191,109 @@ nothing, and logs that a reset was requested.
 
 ## Deploying
 
-Use a separate Turso database for production. Put every value from `.env.example` in
-`.env.production`, which git ignores, with that database's address and token and a new secret. The
-`:prod` scripts read that file; the plain ones always use `.env`. The bucket needs R2 turned on for
-your account: in the Cloudflare dashboard, open R2 and complete the checkout. The first time:
+One Worker serves both the API and the staff dashboard, on one address. Building the API builds the
+dashboard too, set up for that address whatever `apps/web/.env` says, so `pnpm exec cf deploy` always
+publishes the two together, from the code you have checked out. If either build fails, nothing is
+deployed.
+
+### The first time
+
+Run `pnpm install` in the repo first, then everything below from `apps/api`.
+
+**1. Accounts.** You need:
+
+- A [Cloudflare](https://dash.cloudflare.com/sign-up) account on the Workers Paid plan. Hashing a
+  password takes around 100 ms of CPU, and the free plan stops a request at 10 ms. Also turn on R2,
+  which stores the photos: open R2 in the Cloudflare dashboard and complete the checkout.
+- A [Turso](https://turso.tech) account, for the database.
+
+**2. The address.** It will be `https://ayos-api.<your subdomain>.workers.dev`. The subdomain belongs
+to your Cloudflare account: in the Cloudflare dashboard, open Workers & Pages and look for "Your
+subdomain". You can change it there, but do that now rather than later. `ayos-api` is the Worker's
+name in `cloudflare.config.ts`.
+
+**3. The database.** Make a separate one for production, in Turso's web dashboard or with its CLI. You
+need its address, which starts with `libsql://`, and a token:
 
 ```sh
-pnpm db:migrate:prod   # create the tables
-pnpm seed:prod         # add the safety tips and default priority settings
+turso auth login
+turso db create ayos
+turso db show --url ayos
+turso db tokens create ayos
+```
+
+**4. The settings.** Copy `.env.example` to `.env.production`, which git ignores, and fill in:
+
+| Name                 | Value                                                                          |
+| -------------------- | ------------------------------------------------------------------------------ |
+| `TURSO_DATABASE_URL` | The database's address                                                         |
+| `TURSO_AUTH_TOKEN`   | Its token                                                                      |
+| `BETTER_AUTH_SECRET` | A new secret, not the one in `.env`; `.env.example` has the command            |
+| `BETTER_AUTH_URL`    | The address from step 2, with `https://`                                       |
+| `WEB_ORIGINS`        | Nothing, but keep the line: the dashboard is on the API's own address          |
+| `EXPO_ACCESS_TOKEN`  | Nothing, unless your Expo project needs it (see `.env.example`); keep the line |
+
+Keep a copy somewhere safe, such as a password manager. Cloudflare won't show the values again.
+
+**5. The tables**, and the safety tips and default priority settings. The `:prod` scripts use
+`.env.production`; the plain ones always use `.env`.
+
+```sh
+pnpm db:migrate:prod
+pnpm seed:prod
+```
+
+**6. Photo storage and queues.** Sign in to Cloudflare, then create them:
+
+```sh
 pnpm exec cf auth login
 pnpm exec cf r2 buckets create --name ayos-photos --location-hint apac
 pnpm exec cf queues create --queue-name ayos-jobs
 pnpm exec cf queues create --queue-name ayos-notifications
-pnpm exec cf deploy --secrets-file .env.production
 ```
-
-Then make the first admin. Until the app uses this API, sign up by sending a POST
-to `/api/auth/sign-up/email` with a JSON body holding `email`, `password`, `name` and `lgu`. After
-that:
-
-```sh
-pnpm set-role:prod you@lgu.gov.ph admin
-```
-
-For later deploys, run `pnpm db:migrate:prod` first if there are new migrations, then
-`pnpm exec cf deploy`.
-
-The dashboard and the API must share a site, or browsers won't send the sign-in cookie: either both
-on the same account's `workers.dev`, or both under one domain of your own. A dashboard on Firebase
-Hosting can't sign in to a deployed API.
 
 Leave the bucket private, without an `r2.dev` address or a domain of its own: the API is what makes
 sure a photo can only be shown as an image.
 
-Use the Workers Paid plan. Hashing a password takes around 100 ms of CPU, and the free plan stops
-a request at 10 ms.
+**7. Deploy**, with the settings:
+
+```sh
+pnpm exec cf deploy --secrets-file .env.production
+```
+
+At the end it prints the address. If that isn't the one in `BETTER_AUTH_URL`, nobody can sign in:
+correct it in `.env.production` and run the command again.
+
+**8. The first admin.** Until the app uses this API, accounts are made with a request like this one
+(on Windows, use Git Bash). Then give yours its role:
+
+```sh
+curl https://ayos-api.<your subdomain>.workers.dev/api/auth/sign-up/email \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"you@lgu.gov.ph","password":"at least 8 characters","name":"Your Name","lgu":"Cebu City"}'
+pnpm set-role:prod you@lgu.gov.ph admin
+```
+
+**9. Check that it works.**
+
+- `/health` on the address shows `{"ok":true}`.
+- The address itself shows the dashboard, and you can sign in.
+- Reloading the page on All reports shows All reports again.
+- Saving the priority weights works.
+
+If something doesn't, `pnpm exec cf observability tail --worker ayos-api` shows what the API logs
+while you try again.
+
+### After that
+
+```sh
+pnpm install           # from the repo root, if packages have changed
+pnpm db:migrate:prod   # if there are new migrations
+pnpm exec cf deploy
+```
+
+The Worker keeps its settings. To change one, edit `.env.production` and add
+`--secrets-file .env.production` to the deploy.
+
+Someone who has the dashboard open keeps the version they have until they reload it, or go to a page
+that has changed since, which loads the new version by itself.

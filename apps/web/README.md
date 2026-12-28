@@ -61,6 +61,6 @@ pnpm seed        # Firebase only: seed tips and settings/priority (scripts/seed.
 
 ## Deploying
 
-Don't deploy this version to Firebase Hosting, which `firebase.json` is still set up for. The
-sign-in cookie is only sent when the dashboard and the API share a site, so nobody could sign in.
-See Deploying in `apps/api/README.md`.
+The API's Worker serves the dashboard, on the same address, so deploying the API deploys both: see
+Deploying in `apps/api/README.md`. That builds the dashboard with an empty `PUBLIC_API_URL`, whatever
+`.env` says. `static/_headers` has the headers its files are sent with.
