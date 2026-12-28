@@ -8,6 +8,9 @@ export default defineConfig(({ mode }) => ({
     name: 'ayos-api',
     entrypoint,
     compatibilityDate: '2026-12-17',
+    // The staff dashboard, built and added by vite.config.ts. Its files are served without running
+    // the Worker, which gets every other request, and always gets the API's.
+    assets: { runWorkerFirst: ['/api/*', '/photos/*', '/health'] },
     // Photo checks give up sooner, in src/jobs.ts. This many retries is for deleting files.
     triggers: [
       triggers.queue({ name: 'ayos-jobs', maxBatchTimeout: 1, maxRetries: 10 }),
@@ -30,6 +33,7 @@ export default defineConfig(({ mode }) => ({
       PHOTOS: bindings.r2({ name: 'ayos-photos' }),
       JOBS: bindings.queue<Job>({ name: 'ayos-jobs' }),
       NOTIFICATIONS: bindings.queue<Job>({ name: 'ayos-notifications' }),
+      ASSETS: bindings.assets(),
       // Only needed if the Expo project requires it for sending notifications.
       EXPO_ACCESS_TOKEN: bindings.secret(),
       // Compares photos. It only runs on Cloudflare: see vite.config.ts.

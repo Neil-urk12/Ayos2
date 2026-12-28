@@ -24,6 +24,26 @@ test('a request finishes even if the client disconnects', async () => {
   expect(await waitUntil.mock.calls[0][0]).toBe(response);
 });
 
+test('only the dashboard can make changes: on the API’s own address, or one in WEB_ORIGINS', async () => {
+  const ctx = { waitUntil() {} } as unknown as ExecutionContext;
+  const change = async (origin: string, changes: Partial<Env> = {}) => {
+    const response = await worker.fetch(
+      new Request(`${API}/api/settings`, { method: 'PUT', headers: { origin } }),
+      { ...env, ...changes },
+      ctx,
+    );
+    return ((await response.json()) as { code: string }).code;
+  };
+  // Let through, as far as signing in.
+  expect(await change(API)).toBe('SIGNED_OUT');
+  expect(await change(DASHBOARD)).toBe('SIGNED_OUT');
+  expect(await change('https://elsewhere.example')).toBe('BAD_ORIGIN');
+  // As in production, where the address may have been filled in with a slash at the end.
+  const deployed = { BETTER_AUTH_URL: `${API}/`, WEB_ORIGINS: '' } as Partial<Env>;
+  expect(await change(API, deployed)).toBe('SIGNED_OUT');
+  expect(await change(DASHBOARD, deployed)).toBe('BAD_ORIGIN');
+});
+
 test('jobs get the Expo access token', async () => {
   const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ data: {} }));
   vi.stubGlobal('fetch', fetch);
