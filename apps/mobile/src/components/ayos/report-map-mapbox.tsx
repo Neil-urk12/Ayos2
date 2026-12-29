@@ -5,7 +5,7 @@ import { Icon } from './icon';
 import { categoryIcons, type ReportMapProps } from './report-map-shared';
 import { categoryColors, colors, fonts } from '../../constants/design';
 import type { Report } from '../../data/reports';
-import { MAP_CENTER, reportCoordinate } from '../../lib/location';
+import { MAP_CENTER } from '../../lib/location';
 import { Mapbox, toPosition } from '../../lib/mapbox';
 
 /** About 1.5 km across: the "near you" area. */
@@ -61,7 +61,7 @@ export function ReportMap({ reports, userPosition, onOpen, bottomInset = 0 }: Re
 function ReportMarker({ report, onPress }: { report: Report; onPress: () => void }) {
   const showCount = report.reportCount > 1;
   return (
-    <Mapbox.MarkerView coordinate={toPosition(reportCoordinate(report))} allowOverlap>
+    <Mapbox.MarkerView coordinate={toPosition(report)} allowOverlap>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${report.title}, ${report.reportCount} reports`}

@@ -32,6 +32,7 @@ export function ReportMap({ reports, userPosition, onOpen }: ReportMapProps) {
 
 function ReportMarker({ report, onPress }: { report: Report; onPress: () => void }) {
   const showCount = report.reportCount > 1;
+  const spot = toMapPosition(report);
   return (
     <Pressable
       accessibilityRole="button"
@@ -41,8 +42,8 @@ function ReportMarker({ report, onPress }: { report: Report; onPress: () => void
         styles.marker,
         showCount ? styles.markerLarge : styles.markerSmall,
         {
-          left: `${report.map.x * 100}%`,
-          top: `${report.map.y * 100}%`,
+          left: `${spot.x * 100}%`,
+          top: `${spot.y * 100}%`,
           backgroundColor: categoryColors[report.category],
         },
       ]}

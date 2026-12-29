@@ -18,6 +18,8 @@ import { Icon, type IconName } from '../components/ayos/icon';
 import { TextField } from '../components/ayos/text-field';
 import { fonts, radius, type } from '../constants/design';
 import { session, useAuth } from '../data/auth-store';
+import { isStarted } from '../data/reports';
+import { useFeed } from '../data/reports-store';
 import { useTheme } from '../data/theme-store';
 import { authErrorMessage } from '../lib/session';
 import { validateEmail } from '../lib/validation';
@@ -70,6 +72,7 @@ function SignInScreen({
   const [busy, setBusy] = useState(false);
   const passwordRef = useRef<TextInputInstance>(null);
   const { notice } = useAuth();
+  const hasDraft = useFeed((state) => isStarted(state.draft));
   const { colors } = useTheme();
 
   // On success the route guard in _layout.tsx moves the user to the map.
@@ -216,7 +219,14 @@ function SignInScreen({
             {message ? (
               <FormMessage tone={message.tone} text={message.text} />
             ) : notice ? (
-              <FormMessage tone="error" text={notice} />
+              <FormMessage
+                tone="error"
+                text={
+                  hasDraft
+                    ? `${notice} The report you were filling in is still here: tap + after that.`
+                    : notice
+                }
+              />
             ) : null}
 
             <Button

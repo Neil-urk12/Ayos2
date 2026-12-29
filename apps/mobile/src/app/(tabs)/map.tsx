@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '../../components/ayos/button';
 import { Icon } from '../../components/ayos/icon';
+import { NoReports } from '../../components/ayos/no-reports';
 import { ReportMap } from '../../components/ayos/report-map';
 import { categoryIcons } from '../../components/ayos/report-map-shared';
 import { ReportRow } from '../../components/ayos/report-row';
@@ -13,23 +14,27 @@ import { categoryColors, fonts, radius, shadow, type } from '../../constants/des
 import {
   categoryLabels,
   categoryOrder,
+  formatDay,
   formatDistance,
-  NO_REPORTS_YET,
+  metresBetween,
   type Category,
   type Report,
 } from '../../data/reports';
-import { useReports } from '../../data/reports-store';
+import { useFeed, useUserPosition } from '../../data/reports-store';
 import { useTheme } from '../../data/theme-store';
-import { DEFAULT_AREA_NAME, useLocationPermission } from '../../lib/location';
+import { DEFAULT_AREA_NAME, MAP_CENTER, useLocationPermission } from '../../lib/location';
 
 type Filter = 'all' | Category;
+
+const NONE: Report[] = [];
 
 const NEAR_RADIUS = 1000;
 const WIDE_RADIUS = 3000;
 
 export default function MapScreen() {
   const insets = useSafeAreaInsets();
-  const { reports, userPosition } = useReports();
+  const open = useFeed((state) => state.lists?.open) ?? NONE;
+  const userPosition = useUserPosition();
   const { colors } = useTheme();
   // Height of the "Near you" sheet, so the map keeps its controls and logo above it.
   const [sheetHeight, setSheetHeight] = useState(0);
@@ -56,19 +61,16 @@ export default function MapScreen() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const needle = query.trim().toLowerCase();
-  const visible = reports.filter(
+  const visible = open.filter(
     (r) =>
-      r.status !== 'resolved' &&
-      r.status !== 'removed' &&
-      // Merged reports are shown through the report they were merged into.
-      !r.mergedInto &&
       (filter === 'all' || r.category === filter) &&
       (!needle || `${r.title} ${r.street} ${r.area}`.toLowerCase().includes(needle)),
   );
 
   const radiusLimit = expanded ? WIDE_RADIUS : NEAR_RADIUS;
   const nearby = visible
-    .filter((r) => r.distance <= radiusLimit)
+    .map((report) => ({ report, distance: metresBetween(report, userPosition ?? MAP_CENTER) }))
+    .filter(({ distance }) => distance <= radiusLimit)
     .sort((a, b) => a.distance - b.distance);
   const listed = expanded ? nearby : nearby.slice(0, 2);
 
@@ -141,7 +143,7 @@ export default function MapScreen() {
         <View style={[styles.previewWrap, { bottom: sheetHeight + 12 }]}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${categoryLabels[selected.category]}, reported ${selected.reportedOn}, ${
+            accessibilityLabel={`${categoryLabels[selected.category]}, reported ${formatDay(new Date(selected.createdAt))}, ${
               selected.reportCount
             } ${selected.reportCount === 1 ? 'report' : 'reports'}. Opens report details.`}
             onPress={() => openReport(selected)}
@@ -164,7 +166,7 @@ export default function MapScreen() {
                 {selected.title} · {selected.street}
               </Text>
               <Text style={[styles.previewMeta, { color: colors.textSecondary }]}>
-                Reported {selected.reportedOn} · {selected.reportCount}{' '}
+                Reported {formatDay(new Date(selected.createdAt))} · {selected.reportCount}{' '}
                 {selected.reportCount === 1 ? 'report' : 'reports'}
               </Text>
             </View>
@@ -250,19 +252,19 @@ export default function MapScreen() {
           contentContainerStyle={styles.list}
         >
           {listed.length === 0 ? (
-            <Text style={[styles.empty, { color: colors.textMuted }]}>
-              {NO_REPORTS_YET ?? 'No open reports here yet.'}
-            </Text>
+            <NoReports
+              text="No open reports here yet."
+              style={[styles.empty, { color: colors.textMuted }]}
+            />
           ) : (
-            listed.map((report) => (
+            listed.map(({ report, distance }) => (
               <ReportRow
                 key={report.id}
                 title={report.title}
-                meta={`${report.street} · ${formatDistance(report.distance)} · ${report.reportCount} ${
+                meta={`${report.street} · ${formatDistance(distance)} · ${report.reportCount} ${
                   report.reportCount === 1 ? 'report' : 'reports'
                 }`}
-                photoTone={report.photoTone}
-                photoUri={report.thumbnail}
+                photoUri={report.thumbnailUrl}
                 trailing={<StatusBadge status={report.status} />}
                 onPress={() => openReport(report)}
               />

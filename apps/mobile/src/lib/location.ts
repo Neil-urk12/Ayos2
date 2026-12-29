@@ -1,13 +1,7 @@
 import * as Location from 'expo-location';
-import { distanceBetween, geohashForLocation } from 'geofire-common';
 import { useCallback, useEffect, useState } from 'react';
 
-import { DEFAULT_MAP_SPOT } from '../data/reports';
-
-/**
- * Device GPS (FR-04). Reports store the fix as a Firestore GeoPoint plus a geohash for nearby
- * queries, and keep `map` ({x, y} fractions) for the neighbourhood map drawing.
- */
+/** Device GPS (FR-04), and the neighbourhood map drawing that stands in for a map in browsers. */
 
 /** Centre of the neighbourhood map drawing (Lahug, Cebu City). The map spans 3 km each way. */
 export const MAP_CENTER = { latitude: 10.333, longitude: 123.896 };
@@ -26,9 +20,6 @@ export type Place = LatLng & {
   accuracy: number;
   street: string;
   area: string;
-  /** Position on the map drawing, as fractions of its width and height. */
-  map: { x: number; y: number };
-  geohash: string;
 };
 
 /** Where a GPS position falls on the map drawing; positions off the drawing sit on its edge. */
@@ -50,19 +41,6 @@ export function fromMapPosition({ x, y }: { x: number; y: number }): LatLng {
     latitude: MAP_CENTER.latitude + ((0.5 - y) * MAP_SPAN_METRES) / METRES_PER_DEGREE_LAT,
     longitude: MAP_CENTER.longitude + ((x - 0.5) * MAP_SPAN_METRES) / metresPerDegreeLng,
   };
-}
-
-/** Where to put a report on a real map: its GPS fix, or (older reports) its map-drawing spot. */
-export function reportCoordinate(report: {
-  location?: LatLng;
-  map: { x: number; y: number };
-}): LatLng {
-  return report.location ?? fromMapPosition(report.map);
-}
-
-/** Metres between two GPS positions. */
-export function metresBetween(a: LatLng, b: LatLng) {
-  return distanceBetween([a.latitude, a.longitude], [b.latitude, b.longitude]) * 1000;
 }
 
 async function describe(position: LatLng): Promise<{ street: string; area: string }> {
@@ -102,7 +80,7 @@ export async function requestLocationPermission(): Promise<boolean> {
   return granted;
 }
 
-/** A Place for `position`: street and area looked up, map spot and geohash worked out. */
+/** A Place for `position`, with its street and area looked up. */
 export async function placeAt(position: LatLng, accuracy: number): Promise<Place> {
   const { street, area } = await describe(position);
   return {
@@ -111,8 +89,6 @@ export async function placeAt(position: LatLng, accuracy: number): Promise<Place
     accuracy,
     street,
     area,
-    map: toMapPosition(position),
-    geohash: geohashForLocation([position.latitude, position.longitude]),
   };
 }
 
@@ -213,10 +189,9 @@ export function useCurrentPlace(enabled: boolean) {
 
 /**
  * Where the user is, for "nearby" distances on the map and list (FR-08). Doesn't ask for
- * permission itself (New report does); until there's a fix or without permission, it's the
- * map's default spot.
+ * permission itself (New report does); it's null until there's a fix, or without permission.
  */
-export function useDevicePosition(): { position: LatLng | null; map: { x: number; y: number } } {
+export function useDevicePosition(): LatLng | null {
   const [position, setPosition] = useState<LatLng | null>(null);
   const [granted, setGranted] = useState(0);
 
@@ -249,5 +224,5 @@ export function useDevicePosition(): { position: LatLng | null; map: { x: number
     };
   }, [granted]);
 
-  return { position, map: position ? toMapPosition(position) : DEFAULT_MAP_SPOT };
+  return position;
 }

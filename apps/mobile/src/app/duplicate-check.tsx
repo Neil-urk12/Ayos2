@@ -1,4 +1,4 @@
-import { Link, Redirect, router } from 'expo-router';
+import { Link, Redirect } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,49 +9,57 @@ import { PhotoThumb } from '../components/ayos/photo-thumb';
 import { ScreenHeader } from '../components/ayos/screen-header';
 import { StatusBadge } from '../components/ayos/status-badge';
 import { colors, fonts, radius, type } from '../constants/design';
-import { formatDistance, othersCount, statusLabels } from '../data/reports';
+import {
+  formatAgo,
+  formatDistance,
+  isStarted,
+  othersCount,
+  statusLabels,
+} from '../data/reports';
 import { useAuth } from '../data/auth-store';
-import { useReports } from '../data/reports-store';
-import { isOnline, NO_CONNECTION_MESSAGE } from '../lib/network';
+import { feed, useAction, useFeed } from '../data/reports-store';
+import { showSent } from '../lib/show-sent';
 
 export default function DuplicateCheckScreen() {
   const insets = useSafeAreaInsets();
-  const { draft, findSimilar, joinExisting, submitNew } = useReports();
+  const draft = useFeed((state) => state.draft);
+  const similar = useFeed((state) => state.similar);
   const { isGuest } = useAuth();
-  const [checking, setChecking] = useState(false);
-  const [offline, setOffline] = useState(false);
+  const { busy, error, run } = useAction();
+  // Only at first: sending the draft empties it just before this screen closes.
+  const [nothingToSend] = useState(() => similar.length === 0 || !isStarted(draft));
 
-  // A draft can outlive the account that wrote it; create-report shows guests why they can't report.
-  if (!draft || isGuest) {
+  // Opened without a draft. create-report shows guests why they can't report.
+  if (nothingToSend || isGuest) {
     return <Redirect href="/create-report" />;
   }
 
-  const [match, ...others] = findSimilar(draft);
+  const [match, ...others] = similar;
+  const join = (id: string) => run(async () => showSent(await feed.join(id)));
+  // `differentFrom` is a hint for LGU staff: the user saw this match and said it's different.
+  const submitAsNew = (differentFrom?: string) =>
+    run(async () => showSent(await feed.send(differentFrom)));
 
-  const showReport = (id: string) => {
-    router.dismissAll();
-    router.push({ pathname: '/report/[id]', params: { id, sent: '1' } });
-  };
+  const failed = error ? (
+    <FormMessage tone="error" text={`${error} What you filled in is still here.`} />
+  ) : null;
 
-  /** Runs `submit` only when online; offline, the draft stays and "No connection" shows. */
-  const sendIfOnline = async (submit: () => string) => {
-    if (checking) return;
-    setOffline(false);
-    setChecking(true);
-    const online = await isOnline();
-    setChecking(false);
-    if (!online) {
-      setOffline(true);
-      return;
-    }
-    showReport(submit());
-  };
-
-  // Remembered as a hint for LGU staff: the user saw this match and said it's different.
-  const submitAsNew = () => sendIfOnline(() => submitNew(draft, match?.report.id));
-
+  // The match couldn't be joined any more, and nothing else looks like it.
   if (!match) {
-    return <Redirect href="/create-report" />;
+    return (
+      <View style={styles.screen}>
+        <ScreenHeader title="Already reported?" />
+        <View style={styles.gone}>
+          {failed}
+          <Text style={styles.intro}>No other open report looks like yours.</Text>
+          <Button
+            label={busy ? 'Sending…' : 'Submit as new'}
+            onPress={() => submitAsNew()}
+            disabled={busy}
+          />
+        </View>
+      </View>
+    );
   }
 
   // People besides you who already reported it.
@@ -84,8 +92,7 @@ export default function DuplicateCheckScreen() {
             </View>
             <View style={styles.compareHalf}>
               <PhotoThumb
-                uri={match.report.thumbnail}
-                tone={match.report.photoTone}
+                uri={match.report.thumbnailUrl}
                 showIcon={false}
                 style={styles.comparePhoto}
               />
@@ -97,9 +104,11 @@ export default function DuplicateCheckScreen() {
             <Text style={styles.matchTitle}>{match.report.title}</Text>
             <View style={styles.chips}>
               <Text style={styles.chip}>{formatDistance(match.distance)} away</Text>
-              <Text style={styles.chip}>Reported {match.report.reportedAgo}</Text>
+              <Text style={styles.chip}>Reported {formatAgo(new Date(match.report.createdAt))}</Text>
               <Text style={styles.chip}>
-                {people} {people === 1 ? 'person' : 'people'} reported
+                {people === 0
+                  ? 'You reported it'
+                  : `${people} ${people === 1 ? 'person' : 'people'} reported`}
               </Text>
             </View>
             <View style={styles.statusRow}>
@@ -113,11 +122,11 @@ export default function DuplicateCheckScreen() {
 
         {others.map(({ report, distance }) => (
           <View key={report.id} style={styles.otherCard}>
-            <PhotoThumb uri={report.thumbnail} tone={report.photoTone} showIcon={false} size={52} />
+            <PhotoThumb uri={report.thumbnailUrl} showIcon={false} size={52} />
             <View style={styles.otherBody}>
               <Text style={styles.otherTitle}>{report.title}</Text>
               <Text style={styles.otherMeta}>
-                {formatDistance(distance)} away · {report.reportedAgo} ·{' '}
+                {formatDistance(distance)} away · {formatAgo(new Date(report.createdAt))} ·{' '}
                 {statusLabels[report.status]}
               </Text>
             </View>
@@ -132,25 +141,25 @@ export default function DuplicateCheckScreen() {
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        {offline ? <FormMessage tone="error" text={NO_CONNECTION_MESSAGE} /> : null}
+        {failed}
         {fixed ? (
           <Button
-            label={checking ? 'Checking connection…' : 'It’s back, report it again'}
-            onPress={() => sendIfOnline(() => submitNew(draft))}
-            disabled={checking}
+            label={busy ? 'Sending…' : 'It’s back, report it again'}
+            onPress={() => submitAsNew()}
+            disabled={busy}
           />
         ) : (
           <Button
-            label={checking ? 'Checking connection…' : 'Looks the same, add my report'}
-            onPress={() => sendIfOnline(() => joinExisting(match.report.id))}
-            disabled={checking}
+            label={busy ? 'Sending…' : 'Looks the same, add my report'}
+            onPress={() => join(match.report.id)}
+            disabled={busy}
           />
         )}
         <Button
           label="Different, submit as new"
           variant="secondary"
-          onPress={submitAsNew}
-          disabled={checking}
+          onPress={() => submitAsNew(match.report.id)}
+          disabled={busy}
         />
         <Text style={styles.footerNote}>Not sure? Pick Different. LGU staff check every match.</Text>
       </View>
@@ -161,6 +170,7 @@ export default function DuplicateCheckScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: { padding: 16, gap: 16 },
+  gone: { paddingHorizontal: 16, paddingBottom: 16, gap: 16 },
   intro: {
     ...type.body,
     fontSize: 16.5,
