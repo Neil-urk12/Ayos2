@@ -8,8 +8,7 @@ import { useTheme } from '../../data/theme-store';
 type ReportRowProps = {
   title: string;
   meta: string;
-  photoTone: string;
-  photoUri?: string;
+  photoUri: string | null;
   trailing?: ReactNode;
   /** Rendered under the meta line. */
   footer?: ReactNode;
@@ -22,7 +21,6 @@ type ReportRowProps = {
 export function ReportRow({
   title,
   meta,
-  photoTone,
   photoUri,
   trailing,
   footer,
@@ -38,7 +36,7 @@ export function ReportRow({
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
-      <PhotoThumb uri={photoUri} tone={photoTone} size={thumbSize} showIcon={showPhotoIcon} />
+      <PhotoThumb uri={photoUri} size={thumbSize} showIcon={showPhotoIcon} />
       <View style={styles.body}>
         <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
           {title}

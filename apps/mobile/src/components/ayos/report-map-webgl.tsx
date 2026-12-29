@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { MapboxWeb, type WebMarker, type WebMarkerIcon } from './mapbox-web';
 import { categoryIcons, type ReportMapProps } from './report-map-shared';
 import { categoryColors } from '../../constants/design';
-import { MAP_CENTER, reportCoordinate } from '../../lib/location';
+import { MAP_CENTER } from '../../lib/location';
 
 /** About 1.5 km across: the "near you" area. */
 const ZOOM = 14.5;
@@ -16,7 +16,8 @@ export function ReportMap({ reports, userPosition, onOpen, bottomInset = 0 }: Re
   const markers = useMemo<WebMarker[]>(
     () =>
       reports.map((report) => ({
-        ...reportCoordinate(report),
+        latitude: report.latitude,
+        longitude: report.longitude,
         id: report.id,
         color: categoryColors[report.category],
         label: `${report.title}, ${report.reportCount} reports`,

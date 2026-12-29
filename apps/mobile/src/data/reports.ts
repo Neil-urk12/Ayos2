@@ -1,61 +1,58 @@
-/** Said wherever reports would be. Remove this, and CAN_SEND, once reports use the API. */
-export const NO_REPORTS_YET: string | null =
-  'You can’t see or send reports in this version of the app yet. That comes back with the next update.';
+import type { LatLng, Place } from '../lib/location';
 
 export type Category = 'road' | 'drainage' | 'streetlight' | 'sidewalk';
 /** 'removed': staff took it down as invalid; hidden from the map and list, shown only to its reporters. */
 export type ReportStatus = 'received' | 'verified' | 'in_progress' | 'resolved' | 'removed';
 
-export type Report = {
+/** A report as the API sends it. Times are text like "2026-11-27T01:43:00.000Z". */
+export type Report = LatLng & {
   id: string;
   title: string;
-  category: Category;
-  street: string;
-  area: string;
-  /** Distance from the user's current location, in metres. */
-  distance: number;
-  /** Everyone who reported this issue, the user included when `mine` is true. */
-  reportCount: number;
-  status: ReportStatus;
-  statusNote?: string;
-  mine: boolean;
-  /** Short date for lists, e.g. "Nov 15". */
-  reportedOn: string;
-  reportedAgo: string;
-  receivedAt: string;
-  verifiedAt?: string;
-  assignedTo?: string;
-  resolvedOn?: string;
-  /** Resolved by the LGU but the user has not confirmed the fix yet. */
-  awaitingConfirmation?: boolean;
-  danger?: boolean;
-  description?: string;
-  photoTone: string;
-  /** Small data URI of the reporter's first photo (reports/{id}.thumbnail), once saved. */
-  thumbnail?: string;
-  /** Position on the neighbourhood map, as fractions of its width and height. */
-  map: { x: number; y: number };
-  /** GPS position (reports.location GeoPoint); missing on reports from before GPS. */
-  location?: { latitude: number; longitude: number };
-  /** How many residents said it's still there / fixed (FR-11), counted on the group's lead. */
-  confirmStillThere: number;
-  confirmFixed: number;
-  /** Set by LGU staff when they merge this report into another report's group. */
-  mergedInto?: string;
-};
-
-export type ReportDraft = {
   category: Category;
   description: string;
   danger: boolean;
   street: string;
   area: string;
-  accuracy: number;
+  /** Small copy of the reporter's first photo, once it's there. */
+  thumbnailUrl: string | null;
+  status: ReportStatus;
+  statusNote: string | null;
+  assignedTo: string | null;
+  verifiedAt: string | null;
+  resolvedAt: string | null;
+  /** Resolved by the LGU but the people who reported it have not confirmed the fix yet. */
+  awaitingConfirmation: boolean;
+  /** Everyone who reported this issue, the user included when `mine` is true. */
+  reportCount: number;
+  /** How many residents said it's still there / fixed (FR-11), counted on the group's lead. */
+  confirmStillThere: number;
+  confirmFixed: number;
+  /** Set by LGU staff when they merge this report into another report's group. */
+  mergedInto: string | null;
+  createdAt: string;
+  /** Whether the user filed or joined it. */
+  mine: boolean;
+};
+
+/** A resident's answer to "Is it still there?" (FR-11). */
+export type Confirmation = 'still_there' | 'fixed';
+
+/** What opening a report adds. */
+export type ReportDetail = Report & {
+  photos: { id: string; url: string }[];
+  myAnswer: Confirmation | null;
+};
+
+/** New report, as far as it's filled in. */
+export type Draft = {
+  /** The report's id. It stays the same when it's sent again, so the API doesn't file it twice. */
+  id: string;
   photos: DraftPhoto[];
-  /** GPS fix from New report (FR-04). */
-  location: { latitude: number; longitude: number };
-  geohash: string;
-  map: { x: number; y: number };
+  category: Category | null;
+  description: string;
+  danger: boolean;
+  /** Where the problem is: the GPS fix, or the spot the user pinned (FR-04). */
+  place: Place | null;
 };
 
 /** A photo picked on the device, not uploaded yet. */
@@ -66,6 +63,31 @@ export type DraftPhoto = {
   /** Time it was added, e.g. "9:41 AM". */
   takenAt: string;
 };
+
+const ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+/** Short, readable report ids like "AY-7KQ2MXP4". The API accepts no others. */
+export function newReportId() {
+  let suffix = '';
+  // 8 characters: with 6, two of the first 10,000 reports share an id about 5% of the time.
+  for (let i = 0; i < 8; i++) {
+    suffix += ID_ALPHABET[Math.floor(Math.random() * ID_ALPHABET.length)];
+  }
+  return `AY-${suffix}`;
+}
+
+export const newDraft = (): Draft => ({
+  id: newReportId(),
+  photos: [],
+  category: null,
+  description: '',
+  danger: false,
+  place: null,
+});
+
+/** Whether anything would be lost with it. The location doesn't count: it's filled in by itself. */
+export const isStarted = ({ photos, category, description, danger }: Draft) =>
+  photos.length > 0 || category !== null || description.trim() !== '' || danger;
 
 export const categoryLabels: Record<Category, string> = {
   road: 'Road damage',
@@ -84,18 +106,15 @@ export const statusLabels: Record<ReportStatus, string> = {
   removed: 'Removed',
 };
 
-/**
- * Spot on the map drawing (Gorordo Ave, Lahug) used when there's no GPS fix: the user's place
- * for distances while location is off, and the position of a report saved without `map`.
- */
-export const DEFAULT_MAP_SPOT = { x: 0.44, y: 0.53 };
-
-/** Metres covered by the full width/height of the neighbourhood map. */
-const MAP_SPAN_METRES = 3000;
-
-/** Distance between two map positions, in metres. */
-export function mapDistance(a: { x: number; y: number }, b: { x: number; y: number }) {
-  return Math.hypot(a.x - b.x, a.y - b.y) * MAP_SPAN_METRES;
+/** Metres between two GPS positions (haversine), the same as the API and the dashboard. */
+export function metresBetween(a: LatLng, b: LatLng) {
+  const rad = Math.PI / 180;
+  const h =
+    Math.sin(((b.latitude - a.latitude) * rad) / 2) ** 2 +
+    Math.cos(a.latitude * rad) *
+      Math.cos(b.latitude * rad) *
+      Math.sin(((b.longitude - a.longitude) * rad) / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
 }
 
 export function othersCount(report: Report) {
@@ -118,6 +137,11 @@ export function formatTime(date: Date) {
   const hours = date.getHours();
   const minutes = String(date.getMinutes()).padStart(2, '0');
   return `${hours % 12 || 12}:${minutes} ${hours < 12 ? 'AM' : 'PM'}`;
+}
+
+/** "Nov 15, 9:43 AM" */
+export function formatDayTime(date: Date) {
+  return `${formatDay(date)}, ${formatTime(date)}`;
 }
 
 /** "just now", "3 hours ago", "yesterday", "5 days ago", "2 weeks ago", ... */

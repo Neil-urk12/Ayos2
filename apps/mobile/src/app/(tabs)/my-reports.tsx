@@ -5,31 +5,36 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '../../components/ayos/button';
 import { Icon } from '../../components/ayos/icon';
+import { NoReports } from '../../components/ayos/no-reports';
+import { FormMessage } from '../../components/ayos/form-message';
 import { ReportRow } from '../../components/ayos/report-row';
 import { StatusBadge } from '../../components/ayos/status-badge';
 import { fonts, radius, type } from '../../constants/design';
-import { NO_REPORTS_YET, othersCount, type Report } from '../../data/reports';
-import { useReports } from '../../data/reports-store';
+import { formatDay, othersCount, type Report } from '../../data/reports';
+import { feed, useAction, useFeed } from '../../data/reports-store';
 import { useTheme } from '../../data/theme-store';
 
 type Tab = 'open' | 'resolved';
+
+const dayOf = (time: string) => formatDay(new Date(time));
 
 function metaFor(report: Report) {
   const others = othersCount(report);
   const parts = [
     report.street,
-    report.resolvedOn ? `fixed ${report.resolvedOn}` : report.reportedOn,
+    report.resolvedAt ? `fixed ${dayOf(report.resolvedAt)}` : dayOf(report.createdAt),
   ];
   if (others > 0) parts.push(`+${others} ${others === 1 ? 'other' : 'others'}`);
   return parts.join(' · ');
 }
 
 export default function MyReportsScreen() {
-  const { reports, confirmFix } = useReports();
+  const lists = useFeed((state) => state.lists);
+  const { busy, error, run } = useAction();
   const { colors } = useTheme();
   const [tab, setTab] = useState<Tab>('open');
 
-  const mine = reports.filter((r) => r.mine);
+  const mine = lists?.mine ?? [];
   const open = mine.filter((r) => r.status !== 'resolved' && r.status !== 'removed');
   // Removed reports are closed too; they keep their Removed badge.
   const resolved = mine.filter((r) => r.status === 'resolved' || r.status === 'removed');
@@ -48,8 +53,8 @@ export default function MyReportsScreen() {
       >
         {(
           [
-            ['open', `Open (${open.length})`],
-            ['resolved', `Closed (${resolved.length})`],
+            ['open', lists ? `Open (${open.length})` : 'Open'],
+            ['resolved', lists ? `Closed (${resolved.length})` : 'Closed'],
           ] as const
         ).map(([key, label]) => {
           const active = tab === key;
@@ -82,6 +87,7 @@ export default function MyReportsScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
+        {error ? <FormMessage tone="error" text={error} /> : null}
         {tab === 'open' &&
           toConfirm.map((report) => (
             <View
@@ -95,21 +101,23 @@ export default function MyReportsScreen() {
                 </Text>
               </View>
               <Text style={[styles.confirmMeta, { color: colors.textSecondary }]}>
-                {report.title} · {report.street} · fixed {report.resolvedOn}
+                {report.title} · {report.street} · fixed {dayOf(report.resolvedAt ?? report.createdAt)}
               </Text>
               <View style={styles.confirmActions}>
                 <Button
                   label="Yes, fixed"
                   variant="success"
                   size="md"
-                  onPress={() => confirmFix(report.id, true)}
+                  onPress={() => run(() => feed.answerFix(report.id, true))}
+                  disabled={busy}
                   style={styles.confirmButton}
                 />
                 <Button
                   label="Still broken"
                   variant="secondary"
                   size="md"
-                  onPress={() => confirmFix(report.id, false)}
+                  onPress={() => run(() => feed.answerFix(report.id, false))}
+                  disabled={busy}
                   style={styles.confirmButton}
                 />
               </View>
@@ -117,12 +125,14 @@ export default function MyReportsScreen() {
           ))}
 
         {listed.length === 0 ? (
-          <Text style={[styles.empty, { color: colors.textSecondary }]}>
-            {NO_REPORTS_YET ??
-              (tab === 'open'
+          <NoReports
+            text={
+              tab === 'open'
                 ? 'No open reports. Tap + to report a problem.'
-                : 'Nothing resolved or removed yet.')}
-          </Text>
+                : 'Nothing resolved or removed yet.'
+            }
+            style={styles.empty}
+          />
         ) : (
           listed.map((report) => (
             <View
@@ -132,8 +142,7 @@ export default function MyReportsScreen() {
               <ReportRow
                 title={report.title}
                 meta={metaFor(report)}
-                photoTone={report.photoTone}
-                photoUri={report.thumbnail}
+                photoUri={report.thumbnailUrl}
                 thumbSize={56}
                 showPhotoIcon={false}
                 footer={
@@ -183,5 +192,5 @@ const styles = StyleSheet.create({
   confirmButton: { flex: 1 },
   rowCard: { padding: 12 },
   badge: { marginTop: 4 },
-  empty: { ...type.body, textAlign: 'center', paddingVertical: 40 },
+  empty: { textAlign: 'center', paddingVertical: 40 },
 });

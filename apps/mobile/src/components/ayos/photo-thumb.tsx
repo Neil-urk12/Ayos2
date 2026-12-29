@@ -6,7 +6,7 @@ import { colors, radius } from '../../constants/design';
 
 type PhotoThumbProps = {
   /** The photo to show. Without one, a tinted placeholder is drawn instead. */
-  uri?: string;
+  uri?: string | null;
   tone?: string;
   size?: number;
   showIcon?: boolean;

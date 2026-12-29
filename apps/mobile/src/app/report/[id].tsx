@@ -1,17 +1,25 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
 import { ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '../../components/ayos/button';
+import { FormMessage } from '../../components/ayos/form-message';
 import { Icon } from '../../components/ayos/icon';
 import { PhotoThumb } from '../../components/ayos/photo-thumb';
 import { ScreenHeader } from '../../components/ayos/screen-header';
 import { colors, fonts, radius, type } from '../../constants/design';
 import { useAuth } from '../../data/auth-store';
-import { categoryLabels, othersCount, statusLabels, type Report } from '../../data/reports';
-import { useReports } from '../../data/reports-store';
-import { watchConfirmation, type Confirmation } from '../../lib/firebase/reports';
+import {
+  categoryLabels,
+  formatDay,
+  formatDayTime,
+  othersCount,
+  statusLabels,
+  type Confirmation,
+  type Report,
+  type ReportDetail,
+} from '../../data/reports';
+import { feed, useAction, useFeed, useReport } from '../../data/reports-store';
 
 type StepState = 'done' | 'current' | 'pending';
 type Step = { title: string; detail: string; state: StepState };
@@ -19,9 +27,10 @@ type Step = { title: string; detail: string; state: StepState };
 const statusOrder = ['received', 'verified', 'in_progress', 'resolved'] as const;
 
 function buildSteps(report: Report): Step[] {
+  const received = formatDayTime(new Date(report.createdAt));
   if (report.status === 'removed') {
     return [
-      { title: 'Received', detail: report.receivedAt, state: 'done' },
+      { title: 'Received', detail: received, state: 'done' },
       {
         title: 'Removed',
         detail: report.statusNote
@@ -41,11 +50,11 @@ function buildSteps(report: Report): Step[] {
   const assignee = report.assignedTo ?? 'the city';
 
   return [
-    { title: 'Received', detail: report.receivedAt, state: 'done' },
+    { title: 'Received', detail: received, state: 'done' },
     {
       title: grouped ? 'Verified and grouped' : 'Verified',
       detail: report.verifiedAt
-        ? `${grouped ? 'LGU staff confirmed it matches an existing issue' : 'LGU staff confirmed the report'} · ${report.verifiedAt}`
+        ? `${grouped ? 'LGU staff confirmed it matches an existing issue' : 'LGU staff confirmed the report'} · ${formatDayTime(new Date(report.verifiedAt))}`
         : 'LGU staff will check your report',
       state: stateFor(1),
     },
@@ -58,8 +67,8 @@ function buildSteps(report: Report): Step[] {
     },
     {
       title: 'Resolved',
-      detail: report.resolvedOn
-        ? `Marked fixed ${report.resolvedOn}`
+      detail: report.resolvedAt
+        ? `Marked fixed ${formatDay(new Date(report.resolvedAt))}`
         : "We'll ask you to confirm it's fixed",
       state: stateFor(3),
     },
@@ -69,14 +78,30 @@ function buildSteps(report: Report): Step[] {
 export default function ReportScreen() {
   const { id, sent } = useLocalSearchParams<{ id: string; sent?: string }>();
   const insets = useSafeAreaInsets();
-  const { getReport } = useReports();
-  const report = getReport(id);
+  const { report: detail, error } = useReport(id);
+  const lists = useFeed((state) => state.lists);
+  const gone = error?.status === 404;
+  // What the lists know about it shows until the rest has loaded.
+  const report =
+    detail ??
+    (gone ? undefined : [...(lists?.mine ?? []), ...(lists?.open ?? [])].find((r) => r.id === id));
 
   if (!report) {
     return (
       <View style={styles.screen}>
-        <ScreenHeader title="Report not found" />
-        <Text style={[styles.missing, type.body]}>We couldn&apos;t find report {id}.</Text>
+        <ScreenHeader title={gone ? 'Report not found' : `Report ${id}`} />
+        <View style={styles.missing}>
+          <Text style={type.body} accessibilityRole={error ? 'alert' : undefined}>
+            {gone
+              ? `We couldn’t find report ${id}.`
+              : error
+                ? `Couldn’t load this report. ${error.message}`
+                : 'Loading the report…'}
+          </Text>
+          {error && !gone ? (
+            <Button label="Try again" variant="secondary" size="md" onPress={feed.refresh} />
+          ) : null}
+        </View>
       </View>
     );
   }
@@ -98,17 +123,10 @@ export default function ReportScreen() {
       <ScreenHeader title={`Report ${report.id}`} />
 
       <ScrollView contentContainerStyle={styles.content}>
-        {sent === '1' && (
-          <View style={styles.banner} accessibilityRole="alert">
-            <Icon name="check-circle" size={24} color={colors.success} />
-            <Text style={styles.bannerText}>
-              Sent. You&apos;ll get a notification each time the status changes.
-            </Text>
-          </View>
-        )}
+        <SentBanner reportId={report.id} sent={sent} />
 
         <View style={[styles.card, styles.summary]}>
-          <PhotoThumb uri={report.thumbnail} tone={report.photoTone} size={72} showIcon={false} />
+          <PhotoThumb uri={report.thumbnailUrl} size={72} showIcon={false} />
           <View style={styles.summaryBody}>
             <Text style={styles.summaryTitle}>{report.title}</Text>
             <Text style={styles.summaryMeta}>
@@ -118,8 +136,26 @@ export default function ReportScreen() {
           </View>
         </View>
 
+        {detail && detail.photos.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.photos}
+          >
+            {detail.photos.map((photo) => (
+              <PhotoThumb key={photo.id} uri={photo.url} style={styles.photo} />
+            ))}
+          </ScrollView>
+        ) : !detail && error ? (
+          <FormMessage tone="error" text={`Couldn’t load the photos. ${error.message}`} />
+        ) : null}
+
         {/* A removed report isn't a live issue, so there's nothing to confirm. */}
-        {report.status !== 'removed' && <ConfirmCard report={report} />}
+        {report.status === 'removed' ? null : report.mergedInto ? (
+          <GroupConfirmCard report={report} groupId={report.mergedInto} />
+        ) : (
+          <ConfirmCard group={detail ?? report} />
+        )}
 
         <View style={[styles.card, styles.progress]}>
           <Text style={styles.progressTitle} accessibilityRole="header">
@@ -154,34 +190,61 @@ const answerLabels: Record<Confirmation, string> = {
   fixed: 'You said it looks fixed.',
 };
 
-/**
- * "Is it still there?" (FR-11). One answer per person per issue group: merged reports count
- * toward the group they were merged into. Guests see the counts but can't answer.
- */
-function ConfirmCard({ report }: { report: Report }) {
+/** Says that the report was sent, and how its photos are doing. */
+function SentBanner({ reportId, sent }: { reportId: string; sent?: string }) {
   const { user } = useAuth();
-  const { getReport, confirmIssue } = useReports();
-  const groupId = report.mergedInto ?? report.id;
-  const group = getReport(groupId) ?? report;
-  const uid = user?.id ?? null;
-  const [answer, setAnswer] = useState<{ key: string; value: Confirmation | null } | null>(null);
-  const key = `${groupId}/${uid}`;
-
-  useEffect(() => {
-    if (!uid) return;
-    return watchConfirmation(
-      groupId,
-      uid,
-      (value) => setAnswer({ key: `${groupId}/${uid}`, value }),
-      (error) => {
-        console.warn('[report] Could not load your answer:', error.message);
-        // Still show the buttons; the rules refuse a second answer if there was one.
-        setAnswer({ key: `${groupId}/${uid}`, value: null });
-      },
+  const uploads = useFeed((state) => state.uploads);
+  // They're kept after a session ends, and a guest may look at the report next.
+  const upload = user ? uploads[reportId] : undefined;
+  if (upload?.error) {
+    return (
+      <View style={styles.failed}>
+        <FormMessage
+          tone="error"
+          text={`Your report was sent, but not all of its photos. ${upload.error}`}
+        />
+        {upload.canRetry ? (
+          <Button
+            label="Try again"
+            variant="secondary"
+            size="md"
+            onPress={() => feed.retryUpload(reportId)}
+          />
+        ) : null}
+      </View>
     );
-  }, [groupId, uid]);
+  }
+  if (!sent && !upload) return null;
+  return (
+    <View style={styles.banner} accessibilityRole="alert">
+      <Icon name="check-circle" size={24} color={colors.success} />
+      <Text style={styles.bannerText}>
+        {upload
+          ? 'Sent. Adding your photos… Keep the app open.'
+          : sent === 'earlier'
+            ? 'This was sent the first time you tried, so changes you made after that aren’t in it.'
+            : 'Sent. You’ll get a notification each time the status changes.'}
+      </Text>
+    </View>
+  );
+}
 
-  const mine = answer && answer.key === key ? answer.value : undefined;
+/** For a report that was merged into another one: answers count toward that one. */
+function GroupConfirmCard({ report, groupId }: { report: Report; groupId: string }) {
+  const { report: group } = useReport(groupId);
+  return <ConfirmCard group={group ?? report} />;
+}
+
+/**
+ * "Is it still there?" (FR-11). One answer per person per issue group. Guests see the counts but
+ * can't answer. The buttons wait until it's known whether the person answered before.
+ */
+function ConfirmCard({ group }: { group: Report | ReportDetail }) {
+  const { user } = useAuth();
+  const { busy, error, run } = useAction();
+  const uid = user?.id ?? null;
+  const mine = 'myAnswer' in group ? group.myAnswer : undefined;
+  const answer = (value: Confirmation) => run(() => feed.confirm(group.id, value));
   const counts = `${group.confirmStillThere} still there · ${group.confirmFixed} fixed`;
 
   return (
@@ -202,18 +265,21 @@ function ConfirmCard({ report }: { report: Report }) {
             label="Still there"
             variant="secondary"
             size="md"
-            onPress={() => confirmIssue(groupId, 'still_there')}
+            onPress={() => answer('still_there')}
+            disabled={busy}
             style={styles.footerButton}
           />
           <Button
             label="Looks fixed"
             variant="secondary"
             size="md"
-            onPress={() => confirmIssue(groupId, 'fixed')}
+            onPress={() => answer('fixed')}
+            disabled={busy}
             style={styles.footerButton}
           />
         </View>
       )}
+      {error && !mine ? <FormMessage tone="error" text={error} /> : null}
     </View>
   );
 }
@@ -261,12 +327,15 @@ const DOT = 30;
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  missing: { padding: 20 },
+  missing: { padding: 20, gap: 16 },
+  photos: { gap: 10 },
+  photo: { width: 150, height: 112 },
   confirm: { padding: 16, gap: 8 },
   confirmTitle: { marginBottom: 0 },
   confirmButtons: { flexDirection: 'row', gap: 10, marginTop: 4 },
   confirmDone: { fontFamily: fonts.medium, fontSize: 15, color: colors.success },
   content: { padding: 16, gap: 16 },
+  failed: { gap: 12 },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',

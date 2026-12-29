@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -30,24 +30,21 @@ import {
   categoryLabels,
   categoryOrder,
   formatTime,
-  NO_REPORTS_YET,
-  type Category,
+  isStarted,
   type DraftPhoto,
-  type ReportDraft,
 } from '../data/reports';
 import { useAuth } from '../data/auth-store';
-import { useReports } from '../data/reports-store';
-import { PINNED_ACCURACY, placeAt, useCurrentPlace, type Place } from '../lib/location';
-import { isOnline, NO_CONNECTION_MESSAGE } from '../lib/network';
+import { MAX_PHOTOS } from '../data/reports-feed';
+import { feed, useAction, useFeed, useUserPosition } from '../data/reports-store';
+import { PINNED_ACCURACY, placeAt, useCurrentPlace } from '../lib/location';
 import { openPinPicker, useOnPinPicked } from '../lib/pin-picker';
-
-const MAX_PHOTOS = 3;
+import { showSent } from '../lib/show-sent';
 
 /** In the order they appear, so Continue scrolls to the first missing one. */
 const REQUIRED_FIELDS = ['photo', 'category', 'location', 'description'] as const;
 type RequiredField = (typeof REQUIRED_FIELDS)[number];
 
-// Photos are shrunk again before saving (lib/firebase/photos.ts), so full quality isn't needed.
+// Photos are shrunk again before they're sent (lib/photos.ts), so full quality isn't needed.
 const PICKER_OPTIONS: ImagePicker.ImagePickerOptions = {
   mediaTypes: ['images'],
   quality: 0.6,
@@ -79,38 +76,35 @@ async function pickPhoto(fromLibrary: boolean): Promise<DraftPhoto | null> {
   };
 }
 
-/**
- * Reports still use Firebase, which doesn't know who's signed in now, so it would refuse this one
- * after the person filled it in. Remove this once reports use the API.
- */
-const CAN_SEND: boolean = false;
-
 export default function CreateReportScreen() {
   const insets = useSafeAreaInsets();
-  const { saveDraft, findSimilar, submitNew, userPosition } = useReports();
+  const userPosition = useUserPosition();
   const { isGuest } = useAuth();
+  // Kept outside this screen, so that it's still there after going back, or signing in again.
+  const { photos, category, description, danger, place } = useFeed((state) => state.draft);
 
-  const [photos, setPhotos] = useState<DraftPhoto[]>([]);
-  const [category, setCategory] = useState<Category | null>(null);
-  const [description, setDescription] = useState('');
-  const [danger, setDanger] = useState(false);
-
-  // FR-04: the report's location is the device's GPS fix, read when the form opens.
-  const { state: placeState, retry: retryPlace } = useCurrentPlace(CAN_SEND && !isGuest);
+  // FR-04: the report's location is the device's GPS fix, read when the form opens. A report they've
+  // started keeps the one it has: they may have left the spot since.
+  useEffect(() => {
+    if (!isStarted(feed.getState().draft)) feed.editDraft({ place: null });
+  }, []);
+  const { state: placeState, retry: retryPlace } = useCurrentPlace(!isGuest && !place);
   const gpsPlace = placeState.status === 'ready' ? placeState.place : null;
+  useEffect(() => {
+    if (gpsPlace) feed.editDraft({ place: gpsPlace });
+  }, [gpsPlace]);
   // FR-04: "or from a pin the user moves on the map". A pinned spot replaces the GPS fix.
-  const [pinned, setPinned] = useState<Place | null>(null);
+  const pinned = place?.accuracy === PINNED_ACCURACY;
   const [pinning, setPinning] = useState(false);
   useOnPinPicked((position) => {
     setPinning(true);
     placeAt(position, PINNED_ACCURACY)
-      .then(setPinned)
+      .then((place) => feed.editDraft({ place }))
       .finally(() => setPinning(false));
   });
-  const place = pinned ?? gpsPlace;
   const movePin = () => openPinPicker(place ?? userPosition);
   const useGps = () => {
-    setPinned(null);
+    feed.editDraft({ place: null });
     retryPlace();
   };
 
@@ -129,9 +123,7 @@ export default function CreateReportScreen() {
   }
   if (!description.trim()) missing.description = 'Describe the problem in a few words.';
   const errors = showErrors ? missing : {};
-  // Continue checks the connection first (spec: "Submits while offline" shows "No connection").
-  const [checking, setChecking] = useState(false);
-  const [offline, setOffline] = useState(false);
+  const { busy, error, run } = useAction();
   const scrollRef = useRef<ScrollViewInstance>(null);
   // Where each required field sits in the form, so Continue can scroll to the first missing one.
   const [fieldY, setFieldY] = useState<Partial<Record<RequiredField, number>>>({});
@@ -141,16 +133,15 @@ export default function CreateReportScreen() {
   };
 
   // Guests can't send reports, so say so up front.
-  if (isGuest || !CAN_SEND) {
+  if (isGuest) {
     return (
       <View style={styles.screen}>
         <ScreenHeader title="New report" />
         <View style={styles.guest}>
-          <Icon name={isGuest ? 'user' : 'alert'} size={26} color={colors.primary} />
+          <Icon name="user" size={26} color={colors.primary} />
           <Text style={styles.guestText} accessibilityRole="alert">
-            {isGuest
-              ? 'Guests can browse reports but can’t send or join one. To report a problem, sign out and create an account.'
-              : NO_REPORTS_YET}
+            Guests can browse reports but can’t send or join one. To report a problem, sign out and
+            create an account.
           </Text>
         </View>
       </View>
@@ -160,7 +151,8 @@ export default function CreateReportScreen() {
   const addPhoto = (fromLibrary: boolean) => {
     pickPhoto(fromLibrary)
       .then((photo) => {
-        if (photo) setPhotos((current) => [...current, photo].slice(0, MAX_PHOTOS));
+        const { photos } = feed.getState().draft;
+        if (photo) feed.editDraft({ photos: [...photos, photo].slice(0, MAX_PHOTOS) });
       })
       .catch((error) => {
         console.warn('[create-report] Could not add photo:', error);
@@ -182,7 +174,7 @@ export default function CreateReportScreen() {
   };
 
   const removePhoto = (index: number) => {
-    const remove = () => setPhotos((current) => current.filter((_, i) => i !== index));
+    const remove = () => feed.editDraft({ photos: photos.filter((_, i) => i !== index) });
     if (Platform.OS === 'web') {
       remove();
       return;
@@ -193,46 +185,18 @@ export default function CreateReportScreen() {
     ]);
   };
 
-  const send = async () => {
+  const send = () => {
     // FR-22: highlight what's missing and don't save; scroll to the first missing field.
     const firstMissing = REQUIRED_FIELDS.find((field) => missing[field]);
-    if (firstMissing || !category || !place) {
+    if (firstMissing) {
       setShowErrors(true);
-      const y = firstMissing ? fieldY[firstMissing] : undefined;
+      const y = fieldY[firstMissing];
       if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 16), animated: true });
       return;
     }
-    if (checking) return;
-    setOffline(false);
-    // Offline, keep everything on the form and say so instead of saving (spec: "No connection").
-    setChecking(true);
-    const online = await isOnline();
-    setChecking(false);
-    if (!online) {
-      setOffline(true);
-      return;
-    }
-    const draft: ReportDraft = {
-      category,
-      description: description.trim(),
-      danger,
-      street: place.street,
-      area: place.area,
-      accuracy: place.accuracy,
-      location: { latitude: place.latitude, longitude: place.longitude },
-      geohash: place.geohash,
-      map: place.map,
-      photos,
-    };
-    saveDraft(draft);
-
-    if (findSimilar(draft).length > 0) {
-      router.push('/duplicate-check');
-      return;
-    }
-    router.replace({
-      pathname: '/report/[id]',
-      params: { id: submitNew(draft), sent: '1' },
+    run(async () => {
+      if ((await feed.findSimilar()).length > 0) router.push('/duplicate-check');
+      else showSent(await feed.send());
     });
   };
 
@@ -246,6 +210,8 @@ export default function CreateReportScreen() {
       >
         <ScrollView
           ref={scrollRef}
+          // What's being sent can't be changed any more.
+          pointerEvents={busy ? 'none' : 'auto'}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
         >
@@ -322,7 +288,7 @@ export default function CreateReportScreen() {
                     key={option}
                     accessibilityRole="radio"
                     accessibilityState={{ checked: selected }}
-                    onPress={() => setCategory(option)}
+                    onPress={() => feed.editDraft({ category: option })}
                     style={[
                       styles.category,
                       errors.category && styles.invalid,
@@ -359,7 +325,7 @@ export default function CreateReportScreen() {
                   <>
                     <View style={styles.locationText}>
                       <Text style={styles.locationName}>
-                        {pinned.street}, {pinned.area}
+                        {place.street}, {place.area}
                       </Text>
                       <Text style={styles.locationMeta}>Pinned on the map</Text>
                     </View>
@@ -371,7 +337,25 @@ export default function CreateReportScreen() {
                       style={styles.adjust}
                     />
                   </>
-                ) : placeState.status === 'loading' ? (
+                ) : place ? (
+                  <>
+                    <View style={styles.locationText}>
+                      <Text style={styles.locationName}>
+                        {place.street}, {place.area}
+                      </Text>
+                      <Text style={styles.locationMeta}>
+                        From GPS · accurate to about {place.accuracy} m
+                      </Text>
+                    </View>
+                    <Button
+                      label="Refresh"
+                      variant="secondary"
+                      size="md"
+                      onPress={useGps}
+                      style={styles.adjust}
+                    />
+                  </>
+                ) : placeState.status === 'loading' || placeState.status === 'ready' ? (
                   <>
                     <ActivityIndicator color={colors.primary} />
                     <Text style={[styles.locationMeta, styles.locationText]}>
@@ -380,24 +364,6 @@ export default function CreateReportScreen() {
                     {/* A GPS fix can take a while indoors; let the user start over. */}
                     <Button
                       label="Try again"
-                      variant="secondary"
-                      size="md"
-                      onPress={retryPlace}
-                      style={styles.adjust}
-                    />
-                  </>
-                ) : placeState.status === 'ready' ? (
-                  <>
-                    <View style={styles.locationText}>
-                      <Text style={styles.locationName}>
-                        {placeState.place.street}, {placeState.place.area}
-                      </Text>
-                      <Text style={styles.locationMeta}>
-                        From GPS · accurate to about {placeState.place.accuracy} m
-                      </Text>
-                    </View>
-                    <Button
-                      label="Refresh"
                       variant="secondary"
                       size="md"
                       onPress={retryPlace}
@@ -452,7 +418,8 @@ export default function CreateReportScreen() {
             </FieldLabel>
             <TextInput
               value={description}
-              onChangeText={setDescription}
+              onChangeText={(text) => feed.editDraft({ description: text })}
+              editable={!busy}
               placeholder="Size, landmarks, how it affects people"
               placeholderTextColor={colors.placeholder}
               accessibilityLabel="Short description"
@@ -470,7 +437,7 @@ export default function CreateReportScreen() {
             </View>
             <Switch
               value={danger}
-              onValueChange={setDanger}
+              onValueChange={(value) => feed.editDraft({ danger: value })}
               accessibilityLabel="Danger to people right now"
               trackColor={{ false: colors.borderStrong, true: colors.primary }}
               thumbColor={colors.surface}
@@ -483,12 +450,8 @@ export default function CreateReportScreen() {
           {showErrors && Object.keys(missing).length > 0 ? (
             <FormMessage tone="error" text="Fill in the highlighted fields to continue." />
           ) : null}
-          {offline ? <FormMessage tone="error" text={NO_CONNECTION_MESSAGE} /> : null}
-          <Button
-            label={checking ? 'Checking connection…' : 'Continue'}
-            onPress={send}
-            disabled={checking}
-          />
+          {error ? <FormMessage tone="error" text={`${error} What you filled in is still here.`} /> : null}
+          <Button label={busy ? 'Sending…' : 'Continue'} onPress={send} disabled={busy} />
         </View>
       </KeyboardAvoidingView>
     </View>
