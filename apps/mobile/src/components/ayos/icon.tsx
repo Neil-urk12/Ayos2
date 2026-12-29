@@ -1,8 +1,6 @@
 import Feather from '@expo/vector-icons/Feather';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { lightColors } from '../../constants/theme';
-
 const featherIcons = {
   wrench: 'tool',
   camera: 'camera',
@@ -43,10 +41,10 @@ export function isIconName(name: string): name is IconName {
 type IconProps = {
   name: IconName;
   size?: number;
-  color?: string;
+  color: string;
 };
 
-export function Icon({ name, size = 22, color = lightColors.text }: IconProps) {
+export function Icon({ name, size = 22, color }: IconProps) {
   if (name in ionIcons) {
     return <Ionicons name={ionIcons[name as keyof typeof ionIcons]} size={size} color={color} />;
   }

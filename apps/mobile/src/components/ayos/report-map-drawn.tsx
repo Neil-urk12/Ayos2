@@ -3,8 +3,9 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon } from './icon';
 import { MapBackdrop } from './map-backdrop';
 import { categoryIcons, type ReportMapProps } from './report-map-shared';
-import { categoryColors, colors, fonts, shadow } from '../../constants/design';
+import { categoryColors, fonts, shadow } from '../../constants/design';
 import type { Report } from '../../data/reports';
+import { useTheme } from '../../data/theme-store';
 import { toMapPosition } from '../../lib/location';
 
 /**
@@ -13,6 +14,7 @@ import { toMapPosition } from '../../lib/location';
  * The phone app uses report-map.native.tsx (Mapbox).
  */
 export function ReportMap({ reports, userPosition, onOpen }: ReportMapProps) {
+  const { colors } = useTheme();
   const user = userPosition ? toMapPosition(userPosition) : { x: 0.42, y: 0.525 };
   return (
     <>
@@ -24,13 +26,14 @@ export function ReportMap({ reports, userPosition, onOpen }: ReportMapProps) {
         style={[styles.userHalo, { left: `${user.x * 100}%`, top: `${user.y * 100}%` }]}
         pointerEvents="none"
       >
-        <View style={styles.userDot} />
+        <View style={[styles.userDot, { borderColor: colors.surface }]} />
       </View>
     </>
   );
 }
 
 function ReportMarker({ report, onPress }: { report: Report; onPress: () => void }) {
+  const { colors } = useTheme();
   const showCount = report.reportCount > 1;
   const spot = toMapPosition(report);
   return (
@@ -45,13 +48,14 @@ function ReportMarker({ report, onPress }: { report: Report; onPress: () => void
           left: `${spot.x * 100}%`,
           top: `${spot.y * 100}%`,
           backgroundColor: categoryColors[report.category],
+          borderColor: colors.surface,
         },
       ]}
     >
       {showCount ? (
         <Text style={styles.markerCount}>{report.reportCount}</Text>
       ) : (
-        <Icon name={categoryIcons[report.category]} size={17} color={colors.onPrimary} />
+        <Icon name={categoryIcons[report.category]} size={17} color="#FFFFFF" />
       )}
     </Pressable>
   );
@@ -63,7 +67,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 3,
-    borderColor: colors.surface,
     ...shadow.raised,
   },
   markerLarge: {
@@ -78,7 +81,7 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     transform: [{ translateX: -17 }, { translateY: -17 }],
   },
-  markerCount: { fontFamily: fonts.bold, fontSize: 14, color: colors.onPrimary },
+  markerCount: { fontFamily: fonts.bold, fontSize: 14, color: '#FFFFFF' },
   userHalo: {
     position: 'absolute',
     width: 50,
@@ -95,6 +98,5 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     backgroundColor: '#2563EB',
     borderWidth: 3,
-    borderColor: colors.surface,
   },
 });
