@@ -16,9 +16,9 @@ import { FormMessage } from '../components/ayos/form-message';
 import { Icon } from '../components/ayos/icon';
 import { TextField } from '../components/ayos/text-field';
 import { fonts, type } from '../constants/design';
-import { useAuth } from '../data/auth-store';
+import { session } from '../data/auth-store';
 import { useTheme } from '../data/theme-store';
-import { authErrorMessage } from '../lib/firebase/auth-errors';
+import { authErrorMessage } from '../lib/session';
 import {
   MIN_PASSWORD_LENGTH,
   validateEmail,
@@ -31,7 +31,6 @@ type Field = 'fullName' | 'email' | 'lgu' | 'password' | 'confirm';
 type Errors = Partial<Record<Field, string>>;
 
 export default function CreateAccountScreen() {
-  const { signUp } = useAuth();
   const { colors } = useTheme();
   const [form, setForm] = useState<Record<Field, string>>({
     fullName: '',
@@ -54,7 +53,7 @@ export default function CreateAccountScreen() {
     if (errors[field]) setErrors((current) => ({ ...current, [field]: undefined }));
   };
 
-  // signUp ends signed out, so on success go to sign in with the email filled in.
+  // Signing up ends signed out, so on success go to sign in with the email filled in.
   const submit = async () => {
     if (submitting) return;
     const next: Errors = {
@@ -70,8 +69,8 @@ export default function CreateAccountScreen() {
 
     setSubmitting(true);
     try {
-      await signUp({
-        fullName: form.fullName,
+      await session.signUp({
+        name: form.fullName,
         email: form.email,
         lgu: form.lgu,
         password: form.password,
@@ -87,7 +86,10 @@ export default function CreateAccountScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+      edges={['top', 'bottom']}
+    >
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}

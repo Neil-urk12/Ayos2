@@ -159,11 +159,11 @@ const answerLabels: Record<Confirmation, string> = {
  * toward the group they were merged into. Guests see the counts but can't answer.
  */
 function ConfirmCard({ report }: { report: Report }) {
-  const { user, isGuest } = useAuth();
+  const { user } = useAuth();
   const { getReport, confirmIssue } = useReports();
   const groupId = report.mergedInto ?? report.id;
   const group = getReport(groupId) ?? report;
-  const uid = user && !isGuest ? user.uid : null;
+  const uid = user?.id ?? null;
   const [answer, setAnswer] = useState<{ key: string; value: Confirmation | null } | null>(null);
   const key = `${groupId}/${uid}`;
 
