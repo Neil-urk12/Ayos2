@@ -23,7 +23,7 @@ don't work any more.
 changing it. For a local API it depends on where the app runs, because `localhost` on a phone is the
 phone itself:
 
-| The app runs on                       | `EXPO_PUBLIC_API_URL`                   | Start the API with                                      |
+| The app runs on                       | `EXPO_PUBLIC_API_URL`                   | Start the API, from the repo root, with                 |
 | ------------------------------------- | --------------------------------------- | ------------------------------------------------------- |
 | Browser (`pnpm web`), iOS simulator   | `http://localhost:8787`                 | `pnpm api`                                              |
 | Android emulator, or a phone over USB | `http://localhost:8787`                 | `pnpm api`, then `adb reverse tcp:8787 tcp:8787`        |
@@ -32,7 +32,9 @@ phone itself:
 `adb reverse` lasts until the phone is unplugged or the emulator closes.
 
 In a browser, the API's `WEB_ORIGINS` must have `http://localhost:8081`, as in its `.env.example`, and
-you have to open the app at `localhost`, not `127.0.0.1`.
+you have to open the app at `localhost`, not `127.0.0.1`. A local dashboard shares the sign-in cookie
+with it, so use another browser profile or a private window for one of them. Otherwise signing in to
+one signs you out of the other.
 
 Plain `http://` only works in development builds. Preview and production builds need the deployed API,
 with `https://`. Set its address for each of them once, and again if it changes; it's built into the

@@ -8,7 +8,7 @@ import { Icon } from '../../components/ayos/icon';
 import { ReportRow } from '../../components/ayos/report-row';
 import { StatusBadge } from '../../components/ayos/status-badge';
 import { fonts, radius, type } from '../../constants/design';
-import { othersCount, type Report } from '../../data/reports';
+import { NO_REPORTS_YET, othersCount, type Report } from '../../data/reports';
 import { useReports } from '../../data/reports-store';
 import { useTheme } from '../../data/theme-store';
 
@@ -118,9 +118,10 @@ export default function MyReportsScreen() {
 
         {listed.length === 0 ? (
           <Text style={[styles.empty, { color: colors.textSecondary }]}>
-            {tab === 'open'
-              ? 'No open reports. Tap + to report a problem.'
-              : 'Nothing resolved or removed yet.'}
+            {NO_REPORTS_YET ??
+              (tab === 'open'
+                ? 'No open reports. Tap + to report a problem.'
+                : 'Nothing resolved or removed yet.')}
           </Text>
         ) : (
           listed.map((report) => (

@@ -190,6 +190,8 @@ describe('signing up', () => {
       { code: 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL', message: '-' },
       'An account with this email already exists. Sign in instead.',
     ],
+    // For an address that the app lets through, such as ana@example.com. with a dot at the end.
+    [{ code: 'VALIDATION_ERROR', message: '[body.email] -' }, 'Enter a valid email address.'],
     [
       { code: 'INVALID_PROFILE', message: 'Use at most 100 characters.' },
       'Use at most 100 characters.',
@@ -252,6 +254,16 @@ describe('opening the app', () => {
     expect(requests.map(({ token }) => token)).toEqual(Array(3).fill('Bearer u1-token'));
   });
 
+  it('leaves a session alone that staff started on the dashboard in the same browser', async () => {
+    platform.OS = 'web';
+    answers[ME] = () => json({ ...ben, role: 'staff' });
+    keep({ user: ana });
+    const session = await open();
+    expect(session.getState().user).toBeNull();
+    expect(session.getState().notice).toMatch('This is a staff account.');
+    expect(routes()).toEqual([ME]);
+  });
+
   it('starts signed out if the saved session can’t be read', async () => {
     for (const load of [async () => 'not JSON', () => Promise.reject(new Error('Keystore'))]) {
       const session = new Session({ ...storage, load });
@@ -294,6 +306,15 @@ describe('signing out', () => {
     const before = await open();
     await before.signIn(ana.email, 'secret');
     await before.addPhone(PHONE);
+    await (await open()).signOut();
+    await vi.waitFor(() => expect(routes().slice(-2)).toEqual([REMOVE_PHONE, SIGN_OUT]));
+  });
+
+  it('stops them even if the API never said that it had the phone', async () => {
+    const session = await open();
+    await session.signIn(ana.email, 'secret');
+    answers[ADD_PHONE] = unreachable;
+    await expect(session.addPhone(PHONE)).rejects.toThrow();
     await (await open()).signOut();
     await vi.waitFor(() => expect(routes().slice(-2)).toEqual([REMOVE_PHONE, SIGN_OUT]));
   });

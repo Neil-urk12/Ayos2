@@ -53,6 +53,8 @@ const lguAccountMessages = {
 /** Codes from Better Auth, which the API uses for accounts. */
 const messages: Record<string, string> = {
   INVALID_EMAIL: 'Enter a valid email address.',
+  // The same, from sign-up. The form's own check is simpler, so it lets some through.
+  VALIDATION_ERROR: 'Enter a valid email address.',
   INVALID_EMAIL_OR_PASSWORD: 'Email or password is incorrect.',
   USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL:
     'An account with this email already exists. Sign in instead.',
@@ -128,7 +130,8 @@ export class Session {
     if (!user || visit !== this.#visit) return;
     const refusal = lguAccountMessages[user.role];
     if (refusal) {
-      this.#end(this.#token, this.#phone);
+      // In a browser, the dashboard shares the cookie, so this can be someone else's session.
+      if (user.id === this.#state.user.id) this.#end(this.#token, this.#phone);
       await this.#enter({}, refusal);
     } else {
       this.#set({ user });
@@ -139,7 +142,8 @@ export class Session {
   /** Throws an error for authErrorMessage() if it didn't work. */
   async signIn(email: string, password: string) {
     this.clearNotice();
-    // In a browser, a late answer to the last sign-out would delete the new cookie.
+    // In a browser, a late answer to the last sign-out would delete the new cookie. On a phone, a
+    // late request could stop the notifications of the same person signing in again.
     await this.#ending;
     const { data, headers } = await call<{ user: Account }>('/api/auth/sign-in/email', {
       method: 'POST',
