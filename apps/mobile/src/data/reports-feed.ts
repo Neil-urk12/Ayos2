@@ -64,10 +64,10 @@ const PHOTO_TIMEOUT_MS = 120_000;
 type Job = {
   busy: boolean;
   queue: DraftPhoto[];
+  /** The first of the queue, shrunk. Kept, because the API knows a photo it has by its exact bytes. */
+  file: Uint8Array | null;
   /** Where the first of the queue goes. The API has 3 positions per person and report. */
   position: number;
-  /** An earlier try to put that photo there got no clear answer, so it may be there already. */
-  unsure: boolean;
   /** Make the report's thumbnail from the photo at position 0. */
   makeThumbnail: boolean;
   /** That photo, once it's there. */
@@ -378,8 +378,8 @@ export class ReportsFeed {
     const job = this.#jobs.get(report.id) ?? {
       busy: false,
       queue: [],
+      file: null,
       position: 0,
-      unsure: false,
       makeThumbnail,
       thumbnailOf: null,
       lost: null,
@@ -452,32 +452,28 @@ export class ReportsFeed {
         return;
       }
 
-      const file = await encodePhoto(photo).catch((error: unknown) => {
+      job.file ??= await encodePhoto(photo).catch((error: unknown) => {
         console.warn('[reports] Could not read a photo:', error);
         return null;
       });
-      if (!file) {
+      if (!job.file) {
         job.queue.shift();
         job.lost = 'A photo couldn’t be read.';
         continue;
       }
       try {
-        await put(`photos/${job.position}`, file);
+        await put(`photos/${job.position}`, job.file);
       } catch (error) {
-        if (!isRefusal(error, 409)) {
-          if (!isRefusal(error, 400, 401, 403, 404, 413)) job.unsure = true;
-          throw error;
-        }
-        // From an earlier visit to this report, unless it's this photo, whose answer was lost.
-        if (!job.unsure) {
-          job.position += 1;
-          continue;
-        }
+        if (!isRefusal(error, 409)) throw error;
+        // They added another photo there before. If it's this one, because only the answer to an
+        // earlier try was lost, the API doesn't refuse it.
+        job.position += 1;
+        continue;
       }
       if (job.position === 0 && job.makeThumbnail) job.thumbnailOf = photo;
       job.queue.shift();
+      job.file = null;
       job.position += 1;
-      job.unsure = false;
     }
   }
 

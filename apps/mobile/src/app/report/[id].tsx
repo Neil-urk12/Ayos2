@@ -152,7 +152,7 @@ export default function ReportScreen() {
 
         {/* A removed report isn't a live issue, so there's nothing to confirm. */}
         {report.status === 'removed' ? null : report.mergedInto ? (
-          <GroupConfirmCard report={report} groupId={report.mergedInto} />
+          <GroupConfirmCard groupId={report.mergedInto} />
         ) : (
           <ConfirmCard group={detail ?? report} />
         )}
@@ -230,9 +230,10 @@ function SentBanner({ reportId, sent }: { reportId: string; sent?: string }) {
 }
 
 /** For a report that was merged into another one: answers count toward that one. */
-function GroupConfirmCard({ report, groupId }: { report: Report; groupId: string }) {
+function GroupConfirmCard({ groupId }: { groupId: string }) {
   const { report: group } = useReport(groupId);
-  return <ConfirmCard group={group ?? report} />;
+  // This report's own counts and answer aren't the group's, so there's nothing to show until then.
+  return group && <ConfirmCard group={group} />;
 }
 
 /**

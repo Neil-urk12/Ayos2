@@ -39,7 +39,7 @@ export type SessionStorage = {
   clear: () => Promise<void>;
 };
 
-const SESSION_ENDED = 'Your session has ended. Sign in again.';
+export const SESSION_ENDED = 'Your session has ended. Sign in again.';
 
 /** LGU staff and admins use the web dashboard only; the app is for road users. */
 const lguAccountMessages = {
