@@ -117,6 +117,17 @@ export function metresBetween(a: LatLng, b: LatLng) {
   return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
 }
 
+/**
+ * What the report's screen asks. "LGU marked this fixed. Is it?" is only for the people who reported
+ * it, and the first answer counts for all of them. After that there's nothing left to ask them.
+ */
+export function questionFor({ status, mine, awaitingConfirmation }: Report) {
+  // A removed report isn't a live issue, so there's nothing to confirm.
+  if (status === 'removed') return null;
+  if (status === 'resolved' && mine) return awaitingConfirmation ? 'fixed' : null;
+  return 'still_there';
+}
+
 export function othersCount(report: Report) {
   return report.mine ? report.reportCount - 1 : report.reportCount;
 }

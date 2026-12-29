@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { metresBetween, newReportId } from './reports';
+import { metresBetween, newReportId, questionFor, type Report } from './reports';
 
 describe('newReportId', () => {
   it('makes ids that the API accepts', () => {
@@ -18,5 +18,42 @@ describe('metresBetween', () => {
     // A degree of latitude is 111 km everywhere. One of longitude is less, away from the equator.
     expect(metresBetween(lahug, { ...lahug, latitude: 10.334 })).toBeCloseTo(111.2, 1);
     expect(metresBetween(lahug, { ...lahug, longitude: 123.897 })).toBeCloseTo(109.4, 1);
+  });
+});
+
+describe('questionFor', () => {
+  const ask = (changes: Partial<Report>) =>
+    questionFor({
+      status: 'received',
+      mine: true,
+      awaitingConfirmation: false,
+      ...changes,
+    } as Report);
+
+  it('asks the people who reported it if it’s fixed, until one of them answers', () => {
+    expect(ask({ status: 'resolved', awaitingConfirmation: true })).toBe('fixed');
+    // Merged reports are answered one by one.
+    expect(ask({ status: 'resolved', awaitingConfirmation: true, mergedInto: 'AY-2' })).toBe(
+      'fixed',
+    );
+    expect(ask({ status: 'resolved' })).toBe(null);
+  });
+
+  it('asks anyone else if it’s still there, as the API lets nobody else confirm the fix', () => {
+    const resolved = { status: 'resolved', mine: false } as const;
+    expect(ask({ ...resolved, awaitingConfirmation: true })).toBe('still_there');
+    expect(ask(resolved)).toBe('still_there');
+  });
+
+  it('asks everyone if an open report is still there', () => {
+    for (const status of ['received', 'verified', 'in_progress'] as const) {
+      expect(ask({ status })).toBe('still_there');
+      expect(ask({ status, mine: false })).toBe('still_there');
+    }
+  });
+
+  it('asks nothing about a removed report, even if it was waiting for an answer', () => {
+    expect(ask({ status: 'removed' })).toBe(null);
+    expect(ask({ status: 'removed', awaitingConfirmation: true })).toBe(null);
   });
 });
