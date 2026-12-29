@@ -16,22 +16,27 @@ export class ApiError extends Error {
   /** The HTTP status, or 0 without an answer. */
   readonly status: number;
   readonly code: string;
+  /** With MERGED, the report that this one is part of now. */
+  readonly mergedInto?: string;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, mergedInto?: string) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.mergedInto = mergedInto;
   }
 }
 
 export type ApiOptions = {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-  /** Sent as JSON. */
+  /** Bytes are sent as they are: the API only takes JPEGs that way. Anything else is sent as JSON. */
   body?: unknown;
   /** Who's asking. Use session.request() rather than passing it yourself. */
   token?: string;
   timeoutMs?: number;
+  /** Drops the request. */
+  signal?: AbortSignal;
 };
 
 /**
@@ -40,9 +45,10 @@ export type ApiOptions = {
  */
 export async function call<T>(
   path: string,
-  { method = 'GET', body, token, timeoutMs = TIMEOUT_MS }: ApiOptions = {},
+  { method = 'GET', body, token, timeoutMs = TIMEOUT_MS, signal }: ApiOptions = {},
 ): Promise<{ data: T; headers: Headers }> {
   const timeout = AbortSignal.timeout(timeoutMs);
+  const jpeg = body instanceof Uint8Array;
   let response: Response;
   let text: string;
   try {
@@ -51,11 +57,15 @@ export async function call<T>(
       // Phones keep cookies too. Left out, they can't clash with the token.
       credentials: Platform.OS === 'web' ? 'include' : 'omit',
       headers: {
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(body === undefined ? {} : { 'content-type': jpeg ? 'image/jpeg' : 'application/json' }),
         ...(token ? { authorization: `Bearer ${token}` } : {}),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: timeout,
+      body: jpeg
+        ? (body as Uint8Array<ArrayBuffer>)
+        : body === undefined
+          ? undefined
+          : JSON.stringify(body),
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
     });
     text = await response.text();
   } catch {
@@ -85,11 +95,12 @@ export async function call<T>(
     );
   }
   if (!response.ok) {
-    const { code, message } = (data ?? {}) as { code?: string; message?: string };
+    const { code, message, mergedInto } = (data ?? {}) as Partial<ApiError>;
     throw new ApiError(
       response.status,
       code ?? 'UNKNOWN',
       message ?? 'Something went wrong. Please try again.',
+      mergedInto,
     );
   }
   return { data: data as T, headers: response.headers };
