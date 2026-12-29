@@ -2,7 +2,7 @@
 
 The backend for the resident app and the staff dashboard: Hono on Cloudflare Workers, Drizzle on
 Turso (SQLite), and Better Auth for accounts. It replaces Firebase in phases: the dashboard uses
-it, and the app still uses Firebase.
+it, and so does the app, except for reports.
 
 ## Setup
 
@@ -41,6 +41,19 @@ can sign up with someone else's address: check with the person that the account 
 Everyone signs up as `resident`. `staff` can work the queue; `admin` can also change settings and
 tips. Guests have no account and can only read. Routes check this with the middleware in
 `src/permissions.ts`.
+
+## Signing in
+
+Accounts are Better Auth's, under `/api/auth`. `GET /api/me` says who's signed in.
+
+- **Browsers** get a cookie that scripts can't read. Changes are only accepted from the API's own
+  address and those in `WEB_ORIGINS`.
+- **The app** gets a token in the `set-auth-token` header when it signs in or up, and sends it as
+  `Authorization: Bearer`. The header is left out for browsers, and the unsigned `token` in the
+  body doesn't work.
+
+Either way it's the same session: it ends 7 days after it was last used, when the person signs out, or
+at a password reset.
 
 ## Reports
 
@@ -187,7 +200,9 @@ at all.
 ## Password reset
 
 There is no email sending yet. `pnpm dev` prints reset links to the console; a deployed API sends
-nothing, and logs that a reset was requested.
+nothing, and logs that a reset was requested. No page takes the new password either, so "Forgot
+password?" in the app only says that it isn't possible yet. It needs a domain to send email from, a
+`sendResetLink` that sends it, and a page for the link, which goes to the `redirectTo` in the request.
 
 ## Deploying
 
@@ -264,8 +279,8 @@ pnpm exec cf deploy --secrets-file .env.production
 At the end it prints the address. If that isn't the one in `BETTER_AUTH_URL`, nobody can sign in:
 correct it in `.env.production` and run the command again.
 
-**8. The first admin.** Until the app uses this API, accounts are made with a request like this one
-(on Windows, use Git Bash). Then give yours its role:
+**8. The first admin.** Sign up in the app, or with a request like this one (on Windows, use Git Bash).
+Then give the account its role:
 
 ```sh
 curl https://ayos.<your subdomain>.workers.dev/api/auth/sign-up/email \
@@ -294,6 +309,9 @@ pnpm exec cf deploy
 
 The Worker keeps its settings. To change one, edit `.env.production` and add
 `--secrets-file .env.production` to the deploy.
+
+The app has the API's address built in: see [its README](../mobile/README.md#reaching-the-api). Phones
+update when people do, so keep the API working with older versions of the app.
 
 Someone who has the dashboard open keeps the version they have until they reload it, or go to a page
 that has changed since, which loads the new version by itself.

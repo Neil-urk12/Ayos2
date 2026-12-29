@@ -12,8 +12,9 @@ Community issue reporting. Residents report local problems from the mobile app a
 | `firebase`    | Firestore and Storage security rules, Firestore indexes |
 
 The backend is moving from Firebase (Auth, Firestore, Storage) to `apps/api`, see
-[its README](apps/api/README.md). The dashboard uses the API. The mobile app still uses
-Firebase, so what residents report there doesn't show up in the dashboard.
+[its README](apps/api/README.md). The dashboard uses the API. The mobile app uses it for accounts,
+safety tips and notifications. Its reports still use Firebase, which doesn't know the API's accounts,
+so until they are moved too, nobody can see or send reports in the app.
 
 The API and the dashboard are deployed together, on one address: see
 [Deploying](apps/api/README.md#deploying).
@@ -24,12 +25,13 @@ Requires Node and pnpm.
 
 ```bash
 pnpm install
-cp apps/mobile/.env.example apps/mobile/.env.local   # fill in your Firebase web app config
+cp apps/mobile/.env.example apps/mobile/.env.local   # the API's address, and your Firebase web app config
 cp apps/web/.env.example apps/web/.env               # the API's address
 ```
 
 The API needs a database and a secret first: see its README. Run `pnpm api` and `pnpm web` together
-to use the dashboard.
+to use the dashboard. The app needs a development build, and a phone needs a way to reach the API on
+your computer: see [its README](apps/mobile/README.md).
 
 ## Scripts
 
