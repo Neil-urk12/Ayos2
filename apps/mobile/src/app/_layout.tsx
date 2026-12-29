@@ -29,10 +29,10 @@ export default function RootLayout() {
 }
 
 function RootNavigator() {
-  const { signedIn, initializing } = useAuth();
+  const { signedIn, ready: sessionReady } = useAuth();
   const { colors, isDark } = useTheme();
   // Tapping a status notification opens that report, once the signed-in screens exist.
-  useOpenReportFromNotification(signedIn && !initializing);
+  useOpenReportFromNotification(signedIn);
   const [loaded, error] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
@@ -42,9 +42,9 @@ function RootNavigator() {
     SpaceGrotesk_700Bold,
   });
 
-  // Keep the splash up until fonts load and Firebase has restored any saved session,
+  // Keep the splash up until fonts load and any saved session has been read from the phone,
   // so signed-in users don't see the sign-in screen flash first.
-  const ready = (loaded || error) && !initializing;
+  const ready = (loaded || error) && sessionReady;
 
   useEffect(() => {
     if (ready) {

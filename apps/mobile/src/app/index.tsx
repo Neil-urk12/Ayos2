@@ -17,9 +17,9 @@ import { FormMessage } from '../components/ayos/form-message';
 import { Icon, type IconName } from '../components/ayos/icon';
 import { TextField } from '../components/ayos/text-field';
 import { fonts, radius, type } from '../constants/design';
-import { useAuth } from '../data/auth-store';
+import { session, useAuth } from '../data/auth-store';
 import { useTheme } from '../data/theme-store';
-import { authErrorMessage } from '../lib/firebase/auth-errors';
+import { authErrorMessage } from '../lib/session';
 import { validateEmail } from '../lib/validation';
 
 type Language = 'en' | 'ceb';
@@ -67,9 +67,9 @@ function SignInScreen({
         }
       : null,
   );
-  const [busy, setBusy] = useState<'signIn' | 'guest' | 'reset' | null>(null);
+  const [busy, setBusy] = useState(false);
   const passwordRef = useRef<TextInputInstance>(null);
-  const { signIn, signInAsGuest, resetPassword, accessNotice, clearAccessNotice } = useAuth();
+  const { notice } = useAuth();
   const { colors } = useTheme();
 
   // On success the route guard in _layout.tsx moves the user to the map.
@@ -81,57 +81,32 @@ function SignInScreen({
     };
     setErrors(next);
     setMessage(null);
-    clearAccessNotice();
+    session.clearNotice();
     if (next.email || next.password) return;
 
-    setBusy('signIn');
+    setBusy(true);
     try {
-      await signIn(email, password);
+      await session.signIn(email, password);
     } catch (error) {
       setMessage({ tone: 'error', text: authErrorMessage(error) });
-      setBusy(null);
+      setBusy(false);
     }
   };
 
-  // Firebase anonymous sign-in; the route guard then moves the guest to the map.
-  const continueAsGuest = async () => {
-    if (busy) return;
+  // The API can make reset links, but it can't send email yet, and no page opens the links.
+  const forgotPassword = () => {
     setErrors({});
-    setMessage(null);
-    setBusy('guest');
-    try {
-      await signInAsGuest();
-    } catch (error) {
-      setMessage({ tone: 'error', text: authErrorMessage(error) });
-      setBusy(null);
-    }
-  };
-
-  const forgotPassword = async () => {
-    if (busy) return;
-    const emailError = validateEmail(email);
-    setErrors({
-      email: emailError && 'Enter your email above, then tap “Forgot password?”.',
+    setMessage({
+      tone: 'error',
+      text: 'You can’t reset your password yet, because Ayos can’t send emails. You can still look around as a guest.',
     });
-    setMessage(null);
-    if (emailError) return;
-
-    setBusy('reset');
-    try {
-      await resetPassword(email);
-      setMessage({
-        tone: 'success',
-        text: `If an account exists for ${email.trim()}, we sent a link to reset your password.`,
-      });
-    } catch (error) {
-      setMessage({ tone: 'error', text: authErrorMessage(error) });
-    } finally {
-      setBusy(null);
-    }
   };
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+      edges={['top', 'bottom']}
+    >
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -149,7 +124,10 @@ function SignInScreen({
               <Text style={[styles.brandName, { color: colors.text }]}>AYOS</Text>
             </View>
 
-            <View style={[styles.languageToggle, { backgroundColor: colors.border }]} accessibilityRole="radiogroup">
+            <View
+              style={[styles.languageToggle, { backgroundColor: colors.border }]}
+              accessibilityRole="radiogroup"
+            >
               {(['en', 'ceb'] as const).map((code) => {
                 const active = language === code;
                 return (
@@ -237,22 +215,22 @@ function SignInScreen({
 
             {message ? (
               <FormMessage tone={message.tone} text={message.text} />
-            ) : accessNotice ? (
-              <FormMessage tone="error" text={accessNotice} />
+            ) : notice ? (
+              <FormMessage tone="error" text={notice} />
             ) : null}
 
             <Button
-              label={busy === 'signIn' ? 'Signing in…' : 'Sign in'}
+              label={busy ? 'Signing in…' : 'Sign in'}
               onPress={submit}
-              disabled={busy !== null}
+              disabled={busy}
               style={styles.signIn}
             />
 
             <Pressable
               accessibilityRole="button"
-              accessibilityState={{ disabled: busy !== null }}
-              disabled={busy !== null}
-              onPress={continueAsGuest}
+              accessibilityState={{ disabled: busy }}
+              disabled={busy}
+              onPress={() => session.signInAsGuest()}
               style={({ pressed }) => [
                 styles.guestButton,
                 { backgroundColor: colors.surface, borderColor: colors.borderStrong },
@@ -260,7 +238,7 @@ function SignInScreen({
               ]}
             >
               <Text style={[styles.guestButtonText, { color: colors.primary }]}>
-                {busy === 'guest' ? 'Signing in…' : 'Sign in as guest'}
+                Sign in as guest
               </Text>
             </Pressable>
 
@@ -271,10 +249,10 @@ function SignInScreen({
               <Text
                 style={[styles.link, { color: colors.primary }]}
                 accessibilityRole="link"
-                accessibilityState={{ disabled: busy !== null }}
-                onPress={forgotPassword}
+                accessibilityState={{ disabled: busy }}
+                onPress={busy ? undefined : forgotPassword}
               >
-                {busy === 'reset' ? 'Sending…' : 'Forgot password?'}
+                Forgot password?
               </Text>
             </View>
           </View>

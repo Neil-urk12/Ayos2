@@ -1,38 +1,18 @@
-import { useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '../../components/ayos/button';
 import { Icon } from '../../components/ayos/icon';
 import { fonts, radius, type } from '../../constants/design';
 import type { ColorMode } from '../../constants/theme';
-import { useAuth } from '../../data/auth-store';
+import { session, useAuth } from '../../data/auth-store';
 import { useTheme } from '../../data/theme-store';
 
 export default function ProfileScreen() {
-  const { user, profile, profileLoaded, isGuest, signOut } = useAuth();
+  const { user } = useAuth();
   const { colors, colorMode, setColorMode } = useTheme();
-  const [signingOut, setSigningOut] = useState(false);
 
-  // The route guard in _layout.tsx returns the user to sign in once this resolves.
-  const handleSignOut = async () => {
-    setSigningOut(true);
-    try {
-      await signOut();
-    } catch {
-      setSigningOut(false);
-    }
-  };
-
-  const name = profile?.fullName ?? user?.displayName ?? '';
-  const initials = name
+  const initials = user?.name
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
@@ -40,13 +20,11 @@ export default function ProfileScreen() {
     .join('');
 
   const rows = [
-    { label: 'Email', value: profile?.email ?? user?.email ?? '' },
-    { label: 'LGU / City / Municipality', value: profile?.lgu ?? '' },
+    { label: 'Email', value: user?.email },
+    { label: 'LGU / City / Municipality', value: user?.lgu },
     {
       label: 'Member since',
-      value: profile?.createdAt
-        ? profile.createdAt.toDate().toLocaleDateString('en-PH', { dateStyle: 'medium' })
-        : '',
+      value: user && new Date(user.createdAt).toLocaleDateString('en-PH', { dateStyle: 'medium' }),
     },
   ];
 
@@ -63,7 +41,7 @@ export default function ProfileScreen() {
           Profile
         </Text>
 
-        {isGuest ? (
+        {!user ? (
           <View style={styles.identity}>
             <View style={[styles.avatar, { backgroundColor: colors.primarySoft }]}>
               <Icon name="user" size={26} color={colors.primary} />
@@ -75,7 +53,7 @@ export default function ProfileScreen() {
               </Text>
             </View>
           </View>
-        ) : profile ? (
+        ) : (
           <>
             <View style={styles.identity}>
               <View style={[styles.avatar, { backgroundColor: colors.primarySoft }]}>
@@ -86,7 +64,7 @@ export default function ProfileScreen() {
                 )}
               </View>
               <View style={styles.identityText}>
-                <Text style={[styles.name, { color: colors.text }]}>{name}</Text>
+                <Text style={[styles.name, { color: colors.text }]}>{user.name}</Text>
                 <Text style={[type.meta, { color: colors.textMuted }]}>Resident</Text>
               </View>
             </View>
@@ -109,25 +87,11 @@ export default function ProfileScreen() {
                   ]}
                 >
                   <Text style={[type.meta, { color: colors.textMuted }]}>{row.label}</Text>
-                  <Text style={[type.bodyStrong, { color: colors.text }]}>{row.value || '—'}</Text>
+                  <Text style={[type.bodyStrong, { color: colors.text }]}>{row.value}</Text>
                 </View>
               ))}
             </View>
           </>
-        ) : !profileLoaded ? (
-          <View style={styles.loading}>
-            <ActivityIndicator color={colors.primary} />
-            <Text style={[type.meta, { color: colors.textMuted }]}>Loading your profile…</Text>
-          </View>
-        ) : (
-          // No users/{uid} doc, or the read failed (e.g. rules not deployed).
-          <View style={styles.loading}>
-            <Icon name="user" size={26} color={colors.primary} />
-            <Text style={[type.meta, { color: colors.textMuted }]} accessibilityRole="alert">
-              We couldn't load your profile. Sign out and sign in again. If it keeps happening,
-              contact support.
-            </Text>
-          </View>
         )}
 
         {/* ── Appearance ───────────────────────────────────────── */}
@@ -177,20 +141,18 @@ export default function ProfileScreen() {
                 >
                   {label}
                 </Text>
-                {selected && (
-                  <Icon name="check" size={18} color={colors.primary} />
-                )}
+                {selected && <Icon name="check" size={18} color={colors.primary} />}
               </Pressable>
             );
           })}
         </View>
 
+        {/* The route guard in _layout.tsx then shows the sign-in screen. */}
         <Button
-          label={signingOut ? 'Signing out…' : 'Sign out'}
+          label="Sign out"
           variant="secondary"
           size="md"
-          onPress={handleSignOut}
-          disabled={signingOut}
+          onPress={() => session.signOut()}
           style={styles.signOut}
         />
       </ScrollView>
@@ -219,7 +181,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   row: { paddingVertical: 14, gap: 4 },
-  loading: { alignItems: 'center', gap: 10, paddingVertical: 40 },
   sectionLabel: {
     ...type.label,
     fontSize: 13,

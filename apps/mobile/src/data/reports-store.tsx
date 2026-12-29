@@ -130,10 +130,10 @@ function showWriteError(title: string) {
 
 /** Reports from Firestore (reports/{id}), kept live with onSnapshot. */
 export function ReportsProvider({ children }: { children: ReactNode }) {
-  const { user, signedIn, isGuest } = useAuth();
+  const { user, isGuest } = useAuth();
   // Where the user is, for "nearby" on the map and list (FR-08).
   const here = useDevicePosition();
-  const uid = signedIn && user ? user.uid : null;
+  const uid = user?.id ?? null;
 
   // Tagged with the uid they were loaded for, so another account's data is never shown.
   const [loaded, setLoaded] = useState<{ uid: string; docs: ReportSnapshot[] } | null>(null);

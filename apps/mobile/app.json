@@ -51,6 +51,12 @@
         }
       ],
       [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
+      [
         "expo-location",
         {
           "locationWhenInUsePermission": "Ayos uses your location so the LGU knows where the reported problem is, and to show reports near you."

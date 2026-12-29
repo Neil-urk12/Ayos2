@@ -78,6 +78,12 @@ async function pickPhoto(fromLibrary: boolean): Promise<DraftPhoto | null> {
   };
 }
 
+/**
+ * Reports still use Firebase, which doesn't know who's signed in now, so it would refuse this one
+ * after the person filled it in. Remove this once reports use the API.
+ */
+const CAN_SEND: boolean = false;
+
 export default function CreateReportScreen() {
   const insets = useSafeAreaInsets();
   const { saveDraft, findSimilar, submitNew, userPosition } = useReports();
@@ -89,7 +95,7 @@ export default function CreateReportScreen() {
   const [danger, setDanger] = useState(false);
 
   // FR-04: the report's location is the device's GPS fix, read when the form opens.
-  const { state: placeState, retry: retryPlace } = useCurrentPlace(!isGuest);
+  const { state: placeState, retry: retryPlace } = useCurrentPlace(CAN_SEND && !isGuest);
   const gpsPlace = placeState.status === 'ready' ? placeState.place : null;
   // FR-04: "or from a pin the user moves on the map". A pinned spot replaces the GPS fix.
   const [pinned, setPinned] = useState<Place | null>(null);
@@ -133,16 +139,17 @@ export default function CreateReportScreen() {
     setFieldY((current) => (current[field] === y ? current : { ...current, [field]: y }));
   };
 
-  // firebase/firestore.rules refuses report writes from guests, so say so up front.
-  if (isGuest) {
+  // Guests can't send reports, so say so up front.
+  if (isGuest || !CAN_SEND) {
     return (
       <View style={styles.screen}>
         <ScreenHeader title="New report" />
         <View style={styles.guest}>
-          <Icon name="user" size={26} color={colors.primary} />
+          <Icon name={isGuest ? 'user' : 'alert'} size={26} color={colors.primary} />
           <Text style={styles.guestText} accessibilityRole="alert">
-            Guests can browse reports but can’t send or join one. To report a problem, sign out and
-            create an account.
+            {isGuest
+              ? 'Guests can browse reports but can’t send or join one. To report a problem, sign out and create an account.'
+              : 'You can’t see or send reports in this version of the app yet. That comes back with the next update.'}
           </Text>
         </View>
       </View>
