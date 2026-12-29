@@ -3,14 +3,14 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Button } from '../../components/ayos/button';
+import { FixQuestion } from '../../components/ayos/fix-question';
 import { Icon } from '../../components/ayos/icon';
 import { NoReports } from '../../components/ayos/no-reports';
 import { FormMessage } from '../../components/ayos/form-message';
 import { ReportRow } from '../../components/ayos/report-row';
 import { StatusBadge } from '../../components/ayos/status-badge';
 import { fonts, radius, type } from '../../constants/design';
-import { formatDay, othersCount, type Report } from '../../data/reports';
+import { formatDay, othersCount, questionFor, type Report } from '../../data/reports';
 import { feed, useAction, useFeed } from '../../data/reports-store';
 import { useTheme } from '../../data/theme-store';
 
@@ -38,7 +38,7 @@ export default function MyReportsScreen() {
   const open = mine.filter((r) => r.status !== 'resolved' && r.status !== 'removed');
   // Removed reports are closed too; they keep their Removed badge.
   const resolved = mine.filter((r) => r.status === 'resolved' || r.status === 'removed');
-  const toConfirm = resolved.filter((r) => r.status === 'resolved' && r.awaitingConfirmation);
+  const toConfirm = resolved.filter((r) => questionFor(r) === 'fixed');
   const listed = tab === 'open' ? open : resolved;
 
   return (
@@ -90,38 +90,12 @@ export default function MyReportsScreen() {
         {error ? <FormMessage tone="error" text={error} /> : null}
         {tab === 'open' &&
           toConfirm.map((report) => (
-            <View
+            <FixQuestion
               key={report.id}
-              style={[styles.card, styles.confirm, { backgroundColor: colors.surface, borderColor: colors.border }]}
-            >
-              <View style={styles.confirmHeader}>
-                <Icon name="check-circle" size={22} color={colors.success} />
-                <Text style={[styles.confirmTitle, { color: colors.text }]}>
-                  LGU marked this fixed. Is it?
-                </Text>
-              </View>
-              <Text style={[styles.confirmMeta, { color: colors.textSecondary }]}>
-                {report.title} · {report.street} · fixed {dayOf(report.resolvedAt ?? report.createdAt)}
-              </Text>
-              <View style={styles.confirmActions}>
-                <Button
-                  label="Yes, fixed"
-                  variant="success"
-                  size="md"
-                  onPress={() => run(() => feed.answerFix(report.id, true))}
-                  disabled={busy}
-                  style={styles.confirmButton}
-                />
-                <Button
-                  label="Still broken"
-                  variant="secondary"
-                  size="md"
-                  onPress={() => run(() => feed.answerFix(report.id, false))}
-                  disabled={busy}
-                  style={styles.confirmButton}
-                />
-              </View>
-            </View>
+              report={report}
+              onAnswer={(fixed) => run(() => feed.answerFix(report.id, fixed))}
+              disabled={busy}
+            />
           ))}
 
         {listed.length === 0 ? (
@@ -184,12 +158,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 1,
   },
-  confirm: { padding: 14, gap: 10 },
-  confirmHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  confirmTitle: { flex: 1, fontFamily: fonts.semibold, fontSize: 16.5 },
-  confirmMeta: { ...type.meta, fontSize: 14.5 },
-  confirmActions: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  confirmButton: { flex: 1 },
   rowCard: { padding: 12 },
   badge: { marginTop: 4 },
   empty: { textAlign: 'center', paddingVertical: 40 },
