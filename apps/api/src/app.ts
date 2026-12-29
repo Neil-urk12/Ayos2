@@ -99,7 +99,7 @@ export function createApp<Bindings extends object>(services: (env: Bindings) => 
         throw error;
       });
     // Reading a session also renews it about once a day. The browser has to get the renewed cookie,
-    // or it drops the old one 7 days after sign-in, however active the person is.
+    // or it drops the old one 60 days after sign-in, however active the person is.
     for (const cookie of headers.getSetCookie()) c.header('set-cookie', cookie, { append: true });
     c.set('user', session?.user ?? null);
     await next();

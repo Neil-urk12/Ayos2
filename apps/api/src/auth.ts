@@ -89,6 +89,11 @@ export function createAuth({ db, secret, baseURL, webOrigins, sendResetLink }: A
     // Only the signed token works, not the plain one that's also in the sign-in answer, where
     // scripts on the dashboard could read it.
     plugins: [bearer({ requireSignature: true })],
+    session: {
+      // 60 days after it was last used, not 7: residents only open the app when a road needs fixing,
+      // and nobody can reset a forgotten password yet.
+      expiresIn: 60 * 24 * 60 * 60,
+    },
     rateLimit: {
       enabled: true,
       // A Worker's memory isn't shared between its instances, so counts have to be stored.
