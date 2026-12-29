@@ -1,6 +1,7 @@
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { betterAuth } from 'better-auth';
 import { APIError } from 'better-auth/api';
+import { bearer } from 'better-auth/plugins/bearer';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -84,6 +85,10 @@ export function createAuth({ db, secret, baseURL, webOrigins, sendResetLink }: A
         update: { before: async (data) => ({ data: checkProfile(data, profile.partial()) }) },
       },
     },
+    // The app has no cookies. It sends the token from its sign-in as `Authorization: Bearer` instead.
+    // Only the signed token works, not the plain one that's also in the sign-in answer, where
+    // scripts on the dashboard could read it.
+    plugins: [bearer({ requireSignature: true })],
     rateLimit: {
       enabled: true,
       // A Worker's memory isn't shared between its instances, so counts have to be stored.
