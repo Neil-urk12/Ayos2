@@ -8,13 +8,12 @@ Community issue reporting. Residents report local problems from the mobile app a
 | ------------- | ------------------------------------------------------- |
 | `apps/mobile` | Resident app: Expo + Expo Router (React Native)         |
 | `apps/web`    | Staff dashboard: SvelteKit                              |
-| `apps/api`    | New backend: Hono on Cloudflare Workers, Drizzle, Turso |
+| `apps/api`    | Backend: Hono on Cloudflare Workers, Drizzle, Turso     |
 | `firebase`    | Firestore and Storage security rules, Firestore indexes |
 
-The backend is moving from Firebase (Auth, Firestore, Storage) to `apps/api`, see
-[its README](apps/api/README.md). The dashboard uses the API. The mobile app uses it for accounts,
-safety tips and notifications. Its reports still use Firebase, which doesn't know the API's accounts,
-so until they are moved too, nobody can see or send reports in the app.
+The app and the dashboard use the API in `apps/api`, see [its README](apps/api/README.md). It replaced
+Firebase (Auth, Firestore, Storage). What's left of that, such as `firebase` and `functions`, isn't
+used any more and will be removed. Only push notifications on Android still need a Firebase project.
 
 The API and the dashboard are deployed together, on one address: see
 [Deploying](apps/api/README.md#deploying).
@@ -25,7 +24,7 @@ Requires Node and pnpm.
 
 ```bash
 pnpm install
-cp apps/mobile/.env.example apps/mobile/.env.local   # the API's address, and your Firebase web app config
+cp apps/mobile/.env.example apps/mobile/.env.local   # the API's address, and a Mapbox token for the maps
 cp apps/web/.env.example apps/web/.env               # the API's address
 ```
 
@@ -47,12 +46,9 @@ pnpm fmt         # format with oxfmt (fmt:check to verify)
 
 ## Firebase
 
-Rules and indexes are configured in `firebase.json`. With the Firebase CLI:
+Neither app uses these any more. Rules and indexes are configured in `firebase.json`. With the Firebase CLI:
 
 ```bash
 firebase emulators:start                    # local Auth, Firestore, Storage + UI
 firebase deploy --only firestore,storage    # deploy rules and indexes
 ```
-
-Deploy rules before releasing app builds that need them: a Firestore listener the old rules
-refuse stops for good (for example, the mobile app's `settings/priority` radius read).
