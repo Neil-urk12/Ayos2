@@ -12,12 +12,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '../../components/ayos/button';
 import { Icon } from '../../components/ayos/icon';
 import { fonts, radius, type } from '../../constants/design';
+import type { ColorMode } from '../../constants/theme';
 import { useAuth } from '../../data/auth-store';
-import { useTheme, type ColorMode } from '../../data/theme-store';
+import { useTheme } from '../../data/theme-store';
 
 export default function ProfileScreen() {
   const { user, profile, profileLoaded, isGuest, signOut } = useAuth();
-  const { colors, colorMode, isDark, setColorMode } = useTheme();
+  const { colors, colorMode, setColorMode } = useTheme();
   const [signingOut, setSigningOut] = useState(false);
 
   // The route guard in _layout.tsx returns the user to sign in once this resolves.
