@@ -38,10 +38,32 @@ test('only the dashboard can make changes: on the API’s own address, or one in
   expect(await change(API)).toBe('SIGNED_OUT');
   expect(await change(DASHBOARD)).toBe('SIGNED_OUT');
   expect(await change('https://elsewhere.example')).toBe('BAD_ORIGIN');
-  // As in production, where the address may have been filled in with a slash at the end.
-  const deployed = { BETTER_AUTH_URL: `${API}/`, WEB_ORIGINS: '' } as Partial<Env>;
+  // As in production, where the address may have been filled in with a slash at the end,
+  // and WEB_ORIGINS left out.
+  const deployed = { BETTER_AUTH_URL: `${API}/`, WEB_ORIGINS: undefined };
   expect(await change(API, deployed)).toBe('SIGNED_OUT');
   expect(await change(DASHBOARD, deployed)).toBe('BAD_ORIGIN');
+});
+
+test('a wrong BETTER_AUTH_URL is named in the logs', async () => {
+  const ctx = { waitUntil() {} } as unknown as ExecutionContext;
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  for (const BETTER_AUTH_URL of ['', 'ayos.example.workers.dev', 'localhost:8787']) {
+    log.mockClear();
+    const wrong = { ...env, BETTER_AUTH_URL };
+    expect((await worker.fetch(new Request(`${API}/health`), wrong, ctx)).status).toBe(500);
+    expect(String(log.mock.calls[0][0])).toContain('BETTER_AUTH_URL');
+  }
+});
+
+test('the dashboard’s addresses get its page, and the API’s get the API', async () => {
+  const ctx = { waitUntil() {} } as unknown as ExecutionContext;
+  const ASSETS = { fetch: async () => new Response('page') } as unknown as Fetcher;
+  const get = async (path: string) =>
+    (await worker.fetch(new Request(`${API}${path}`), { ...env, ASSETS }, ctx)).text();
+  expect(await get('/reports')).toBe('page');
+  expect(await get('/health')).toBe('{"ok":true}');
 });
 
 test('jobs get the Expo access token', async () => {
