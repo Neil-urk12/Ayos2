@@ -7,7 +7,8 @@ import { Button } from '../components/ayos/button';
 import { Icon } from '../components/ayos/icon';
 import { PinPickerMap } from '../components/ayos/pin-picker-map';
 import { ScreenHeader } from '../components/ayos/screen-header';
-import { colors, fonts, type } from '../constants/design';
+import { fonts, type } from '../constants/design';
+import { useTheme } from '../data/theme-store';
 import { PINNED_ACCURACY, placeAt, type LatLng } from '../lib/location';
 import { pinPickerStart, submitPin } from '../lib/pin-picker';
 
@@ -17,6 +18,7 @@ import { pinPickerStart, submitPin } from '../lib/pin-picker';
  */
 export default function PickLocationScreen() {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   const [start] = useState(pinPickerStart);
   const [center, setCenter] = useState<LatLng>(start);
   const [address, setAddress] = useState<{ street: string; area: string } | null>(null);
@@ -45,14 +47,23 @@ export default function PickLocationScreen() {
   };
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: colors.background }]}>
       <ScreenHeader title="Move the pin" />
       <View style={styles.map}>
         <PinPickerMap start={start} onChange={moveTo} />
       </View>
 
-      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        <Text style={styles.hint}>
+      <View
+        style={[
+          styles.footer,
+          {
+            paddingBottom: Math.max(insets.bottom, 16),
+            backgroundColor: colors.surface,
+            borderTopColor: colors.borderStrong,
+          },
+        ]}
+      >
+        <Text style={[styles.hint, { color: colors.textSecondary }]}>
           Move the map so the pin sits on the problem. Use this if GPS is off or put the pin in the
           wrong place.
         </Text>
@@ -62,10 +73,10 @@ export default function PickLocationScreen() {
             <ActivityIndicator color={colors.primary} />
           ) : (
             <View style={styles.addressText}>
-              <Text style={styles.street} numberOfLines={1}>
+              <Text style={[styles.street, { color: colors.text }]} numberOfLines={1}>
                 {address?.street ?? 'Pinned location'}
               </Text>
-              <Text style={styles.area} numberOfLines={1}>
+              <Text style={[styles.area, { color: colors.textMuted }]} numberOfLines={1}>
                 {address?.area ?? ''}
               </Text>
             </View>
@@ -78,19 +89,17 @@ export default function PickLocationScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
+  screen: { flex: 1 },
   map: { flex: 1 },
   footer: {
     gap: 12,
     paddingHorizontal: 16,
     paddingTop: 14,
-    backgroundColor: colors.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderStrong,
   },
-  hint: { ...type.meta, fontSize: 14, color: colors.textSecondary },
+  hint: { ...type.meta, fontSize: 14 },
   addressRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40 },
   addressText: { flex: 1 },
-  street: { fontFamily: fonts.semibold, fontSize: 16, color: colors.text },
+  street: { fontFamily: fonts.semibold, fontSize: 16 },
   area: { ...type.meta, fontSize: 14 },
 });

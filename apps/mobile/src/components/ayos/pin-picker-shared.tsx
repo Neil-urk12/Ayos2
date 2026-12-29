@@ -1,6 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 
-import { colors } from '../../constants/design';
+import { useTheme } from '../../data/theme-store';
 import type { LatLng } from '../../lib/location';
 
 export type PinPickerMapProps = {
@@ -18,10 +18,11 @@ export const PICKER_ZOOM = 17;
  * sits on the exact centre, so the centre of the map is where the report goes.
  */
 export function CenterPin() {
+  const { colors } = useTheme();
   return (
     <View style={styles.wrap} pointerEvents="none">
-      <View style={styles.pin}>
-        <View style={styles.dot} />
+      <View style={[styles.pin, { backgroundColor: colors.danger, borderColor: colors.surface }]}>
+        <View style={[styles.dot, { backgroundColor: colors.surface }]} />
       </View>
       <View style={styles.shadow} />
     </View>
@@ -47,13 +48,11 @@ const styles = StyleSheet.create({
     borderRadius: PIN / 2,
     borderBottomRightRadius: 0,
     transform: [{ rotate: '45deg' }],
-    backgroundColor: colors.danger,
     borderWidth: 3,
-    borderColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.surface },
+  dot: { width: 10, height: 10, borderRadius: 5 },
   shadow: {
     marginTop: 6,
     width: 12,

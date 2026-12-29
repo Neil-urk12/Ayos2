@@ -3,8 +3,9 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from './icon';
 import { categoryIcons, type ReportMapProps } from './report-map-shared';
-import { categoryColors, colors, fonts } from '../../constants/design';
+import { categoryColors, fonts } from '../../constants/design';
 import type { Report } from '../../data/reports';
+import { useTheme } from '../../data/theme-store';
 import { MAP_CENTER } from '../../lib/location';
 import { Mapbox, toPosition } from '../../lib/mapbox';
 
@@ -59,6 +60,7 @@ export function ReportMap({ reports, userPosition, onOpen, bottomInset = 0 }: Re
 }
 
 function ReportMarker({ report, onPress }: { report: Report; onPress: () => void }) {
+  const { colors } = useTheme();
   const showCount = report.reportCount > 1;
   return (
     // Without allowOverlapWithPuck, Mapbox hides reports where the user is, such as one just sent.
@@ -73,13 +75,13 @@ function ReportMarker({ report, onPress }: { report: Report; onPress: () => void
           style={[
             styles.marker,
             showCount ? styles.markerLarge : styles.markerSmall,
-            { backgroundColor: categoryColors[report.category] },
+            { backgroundColor: categoryColors[report.category], borderColor: colors.surface },
           ]}
         >
           {showCount ? (
             <Text style={styles.markerCount}>{report.reportCount}</Text>
           ) : (
-            <Icon name={categoryIcons[report.category]} size={17} color={colors.onPrimary} />
+            <Icon name={categoryIcons[report.category]} size={17} color="#FFFFFF" />
           )}
         </View>
       </Pressable>
@@ -92,9 +94,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 3,
-    borderColor: colors.surface,
   },
   markerSmall: { width: 34, height: 34, borderRadius: 17 },
   markerLarge: { width: 40, height: 40, borderRadius: 20 },
-  markerCount: { fontFamily: fonts.bold, fontSize: 14, color: colors.onPrimary },
+  markerCount: { fontFamily: fonts.bold, fontSize: 14, color: '#FFFFFF' },
 });

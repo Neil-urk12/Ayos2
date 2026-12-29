@@ -7,7 +7,7 @@ import { FormMessage } from '../../components/ayos/form-message';
 import { Icon } from '../../components/ayos/icon';
 import { PhotoThumb } from '../../components/ayos/photo-thumb';
 import { ScreenHeader } from '../../components/ayos/screen-header';
-import { colors, fonts, radius, type } from '../../constants/design';
+import { fonts, radius, type } from '../../constants/design';
 import { useAuth } from '../../data/auth-store';
 import {
   categoryLabels,
@@ -20,6 +20,7 @@ import {
   type ReportDetail,
 } from '../../data/reports';
 import { feed, useAction, useFeed, useReport } from '../../data/reports-store';
+import { useTheme } from '../../data/theme-store';
 
 type StepState = 'done' | 'current' | 'pending';
 type Step = { title: string; detail: string; state: StepState };
@@ -78,6 +79,7 @@ function buildSteps(report: Report): Step[] {
 export default function ReportScreen() {
   const { id, sent } = useLocalSearchParams<{ id: string; sent?: string }>();
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   const { report: detail, error } = useReport(id);
   const lists = useFeed((state) => state.lists);
   const gone = error?.status === 404;
@@ -88,10 +90,13 @@ export default function ReportScreen() {
 
   if (!report) {
     return (
-      <View style={styles.screen}>
+      <View style={[styles.screen, { backgroundColor: colors.background }]}>
         <ScreenHeader title={gone ? 'Report not found' : `Report ${id}`} />
         <View style={styles.missing}>
-          <Text style={type.body} accessibilityRole={error ? 'alert' : undefined}>
+          <Text
+            style={[type.body, { color: colors.text }]}
+            accessibilityRole={error ? 'alert' : undefined}
+          >
             {gone
               ? `We couldn’t find report ${id}.`
               : error
@@ -106,6 +111,8 @@ export default function ReportScreen() {
     );
   }
 
+  const card = [styles.card, { backgroundColor: colors.surface, borderColor: colors.border }];
+  const meta = [styles.summaryMeta, { color: colors.textSecondary }];
   const others = othersCount(report);
   const reporters = report.mine
     ? others > 0
@@ -119,20 +126,20 @@ export default function ReportScreen() {
     });
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: colors.background }]}>
       <ScreenHeader title={`Report ${report.id}`} />
 
       <ScrollView contentContainerStyle={styles.content}>
         <SentBanner reportId={report.id} sent={sent} />
 
-        <View style={[styles.card, styles.summary]}>
+        <View style={[card, styles.summary]}>
           <PhotoThumb uri={report.thumbnailUrl} size={72} showIcon={false} />
           <View style={styles.summaryBody}>
-            <Text style={styles.summaryTitle}>{report.title}</Text>
-            <Text style={styles.summaryMeta}>
+            <Text style={[styles.summaryTitle, { color: colors.text }]}>{report.title}</Text>
+            <Text style={meta}>
               {categoryLabels[report.category]} · {report.street}, {report.area}
             </Text>
-            <Text style={styles.summaryMeta}>{reporters}</Text>
+            <Text style={meta}>{reporters}</Text>
           </View>
         </View>
 
@@ -157,8 +164,8 @@ export default function ReportScreen() {
           <ConfirmCard group={detail ?? report} />
         )}
 
-        <View style={[styles.card, styles.progress]}>
-          <Text style={styles.progressTitle} accessibilityRole="header">
+        <View style={[card, styles.progress]}>
+          <Text style={[styles.progressTitle, { color: colors.text }]} accessibilityRole="header">
             Progress
           </Text>
           {buildSteps(report).map((step, index, steps) => (
@@ -172,7 +179,16 @@ export default function ReportScreen() {
         </View>
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+      <View
+        style={[
+          styles.footer,
+          {
+            paddingBottom: Math.max(insets.bottom, 16),
+            backgroundColor: colors.surface,
+            borderTopColor: colors.borderStrong,
+          },
+        ]}
+      >
         <Button
           label="Back to map"
           variant="secondary"
@@ -193,6 +209,7 @@ const answerLabels: Record<Confirmation, string> = {
 /** Says that the report was sent, and how its photos are doing. */
 function SentBanner({ reportId, sent }: { reportId: string; sent?: string }) {
   const { user } = useAuth();
+  const { colors } = useTheme();
   const uploads = useFeed((state) => state.uploads);
   // They're kept after a session ends, and a guest may look at the report next.
   const upload = user ? uploads[reportId] : undefined;
@@ -216,9 +233,15 @@ function SentBanner({ reportId, sent }: { reportId: string; sent?: string }) {
   }
   if (!sent && !upload) return null;
   return (
-    <View style={styles.banner} accessibilityRole="alert">
+    <View
+      style={[
+        styles.banner,
+        { borderColor: colors.successBorder, backgroundColor: colors.successSoft },
+      ]}
+      accessibilityRole="alert"
+    >
       <Icon name="check-circle" size={24} color={colors.success} />
-      <Text style={styles.bannerText}>
+      <Text style={[styles.bannerText, { color: colors.onSuccessSoft }]}>
         {upload
           ? 'Sent. Adding your photos… Keep the app open.'
           : sent === 'earlier'
@@ -242,22 +265,33 @@ function GroupConfirmCard({ groupId }: { groupId: string }) {
  */
 function ConfirmCard({ group }: { group: Report | ReportDetail }) {
   const { user } = useAuth();
+  const { colors } = useTheme();
   const { busy, error, run } = useAction();
   const uid = user?.id ?? null;
   const mine = 'myAnswer' in group ? group.myAnswer : undefined;
   const answer = (value: Confirmation) => run(() => feed.confirm(group.id, value));
   const counts = `${group.confirmStillThere} still there · ${group.confirmFixed} fixed`;
+  const meta = [styles.summaryMeta, { color: colors.textSecondary }];
 
   return (
-    <View style={[styles.card, styles.confirm]}>
-      <Text style={[styles.progressTitle, styles.confirmTitle]} accessibilityRole="header">
+    <View
+      style={[
+        styles.card,
+        styles.confirm,
+        { backgroundColor: colors.surface, borderColor: colors.border },
+      ]}
+    >
+      <Text
+        style={[styles.progressTitle, styles.confirmTitle, { color: colors.text }]}
+        accessibilityRole="header"
+      >
         Is it still there?
       </Text>
-      <Text style={styles.summaryMeta}>{counts}</Text>
+      <Text style={meta}>{counts}</Text>
       {!uid ? (
-        <Text style={styles.summaryMeta}>Sign in with an account to answer.</Text>
+        <Text style={meta}>Sign in with an account to answer.</Text>
       ) : mine === undefined ? null : mine ? (
-        <Text style={styles.confirmDone} accessibilityRole="text">
+        <Text style={[styles.confirmDone, { color: colors.success }]} accessibilityRole="text">
           {answerLabels[mine]} Thanks for letting the LGU know.
         </Text>
       ) : (
@@ -294,31 +328,35 @@ function TimelineStep({
   isLast: boolean;
   lineDone: boolean;
 }) {
+  const { colors } = useTheme();
+  const dot = {
+    done: { backgroundColor: colors.success, borderColor: colors.success },
+    current: { backgroundColor: colors.surface, borderColor: colors.warning, borderWidth: 3.5 },
+    pending: { backgroundColor: colors.surface, borderColor: colors.borderStrong },
+  }[step.state];
+  const titleColor = {
+    done: colors.text,
+    current: colors.warning,
+    pending: colors.textSecondary,
+  }[step.state];
   return (
     <View style={styles.step} accessible accessibilityLabel={`${step.title}, ${step.state}`}>
       <View style={styles.rail}>
-        <View
-          style={[
-            styles.dot,
-            step.state === 'done' && styles.dotDone,
-            step.state === 'current' && styles.dotCurrent,
-          ]}
-        >
+        <View style={[styles.dot, dot]}>
           {step.state === 'done' && <Icon name="check" size={16} color={colors.onPrimary} />}
         </View>
-        {!isLast && <View style={[styles.line, lineDone && styles.lineDone]} />}
+        {!isLast && (
+          <View
+            style={[
+              styles.line,
+              { backgroundColor: lineDone ? colors.success : colors.borderStrong },
+            ]}
+          />
+        )}
       </View>
       <View style={[styles.stepBody, !isLast && styles.stepBodySpaced]}>
-        <Text
-          style={[
-            styles.stepTitle,
-            step.state === 'current' && styles.stepTitleCurrent,
-            step.state === 'pending' && styles.stepTitlePending,
-          ]}
-        >
-          {step.title}
-        </Text>
-        <Text style={styles.stepDetail}>{step.detail}</Text>
+        <Text style={[styles.stepTitle, { color: titleColor }]}>{step.title}</Text>
+        <Text style={[styles.stepDetail, { color: colors.textSecondary }]}>{step.detail}</Text>
       </View>
     </View>
   );
@@ -327,14 +365,14 @@ function TimelineStep({
 const DOT = 30;
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
+  screen: { flex: 1 },
   missing: { padding: 20, gap: 16 },
   photos: { gap: 10 },
   photo: { width: 150, height: 112 },
   confirm: { padding: 16, gap: 8 },
   confirmTitle: { marginBottom: 0 },
   confirmButtons: { flexDirection: 'row', gap: 10, marginTop: 4 },
-  confirmDone: { fontFamily: fonts.medium, fontSize: 15, color: colors.success },
+  confirmDone: { fontFamily: fonts.medium, fontSize: 15 },
   content: { padding: 16, gap: 16 },
   failed: { gap: 12 },
   banner: {
@@ -345,28 +383,20 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.successBorder,
-    backgroundColor: colors.successSoft,
   },
   bannerText: {
     flex: 1,
     fontFamily: fonts.medium,
     fontSize: 16,
     lineHeight: 22,
-    color: '#065F46',
   },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
+  card: { borderRadius: radius.lg, borderWidth: 1 },
   summary: { flexDirection: 'row', gap: 12, padding: 12 },
   summaryBody: { flex: 1, gap: 2 },
-  summaryTitle: { fontFamily: fonts.semibold, fontSize: 17, lineHeight: 22, color: colors.text },
-  summaryMeta: { ...type.meta, fontSize: 14.5, lineHeight: 20, color: colors.textSecondary },
+  summaryTitle: { fontFamily: fonts.semibold, fontSize: 17, lineHeight: 22 },
+  summaryMeta: { ...type.meta, fontSize: 14.5, lineHeight: 20 },
   progress: { paddingHorizontal: 16, paddingTop: 18, paddingBottom: 16 },
-  progressTitle: { fontFamily: fonts.semibold, fontSize: 17, color: colors.text, marginBottom: 14 },
+  progressTitle: { fontFamily: fonts.semibold, fontSize: 17, marginBottom: 14 },
   step: { flexDirection: 'row', gap: 14 },
   rail: { width: DOT, alignItems: 'center' },
   dot: {
@@ -374,29 +404,20 @@ const styles = StyleSheet.create({
     height: DOT,
     borderRadius: DOT / 2,
     borderWidth: 2.5,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dotDone: { backgroundColor: colors.success, borderColor: colors.success },
-  dotCurrent: { borderColor: colors.warning, borderWidth: 3.5 },
-  line: { flex: 1, width: 2.5, backgroundColor: colors.borderStrong },
-  lineDone: { backgroundColor: colors.success },
+  line: { flex: 1, width: 2.5 },
   stepBody: { flex: 1, paddingTop: 3 },
   stepBodySpaced: { paddingBottom: 18 },
-  stepTitle: { fontFamily: fonts.semibold, fontSize: 16, color: colors.text },
-  stepTitleCurrent: { color: colors.warning },
-  stepTitlePending: { color: colors.textSecondary },
-  stepDetail: { ...type.meta, fontSize: 14, lineHeight: 19, color: colors.textSecondary },
+  stepTitle: { fontFamily: fonts.semibold, fontSize: 16 },
+  stepDetail: { ...type.meta, fontSize: 14, lineHeight: 19 },
   footer: {
     flexDirection: 'row',
     gap: 12,
     paddingHorizontal: 16,
     paddingTop: 12,
-    backgroundColor: colors.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderStrong,
   },
   footerButton: { flex: 1 },
 });

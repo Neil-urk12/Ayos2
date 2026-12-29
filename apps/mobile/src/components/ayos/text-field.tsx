@@ -48,7 +48,7 @@ export function TextField({ label, error, containerStyle, style, ...inputProps }
         {...inputProps}
       />
       {error ? (
-        <Text style={styles.error} accessibilityLiveRegion="polite">
+        <Text style={[styles.error, { color: colors.danger }]} accessibilityLiveRegion="polite">
           {error}
         </Text>
       ) : null}
@@ -66,5 +66,5 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: 16,
   },
-  error: { ...type.meta, color: '#C81E1E', marginTop: 6 },
+  error: { ...type.meta, marginTop: 6 },
 });

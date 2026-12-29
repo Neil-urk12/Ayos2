@@ -8,7 +8,7 @@ import { FormMessage } from '../components/ayos/form-message';
 import { PhotoThumb } from '../components/ayos/photo-thumb';
 import { ScreenHeader } from '../components/ayos/screen-header';
 import { StatusBadge } from '../components/ayos/status-badge';
-import { colors, fonts, radius, type } from '../constants/design';
+import { fonts, radius, type } from '../constants/design';
 import {
   formatAgo,
   formatDistance,
@@ -18,10 +18,12 @@ import {
 } from '../data/reports';
 import { useAuth } from '../data/auth-store';
 import { feed, useAction, useFeed } from '../data/reports-store';
+import { useTheme } from '../data/theme-store';
 import { showSent } from '../lib/show-sent';
 
 export default function DuplicateCheckScreen() {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   const draft = useFeed((state) => state.draft);
   const similar = useFeed((state) => state.similar);
   const { isGuest } = useAuth();
@@ -40,6 +42,7 @@ export default function DuplicateCheckScreen() {
   const submitAsNew = (differentFrom?: string) =>
     run(async () => showSent(await feed.send(differentFrom)));
 
+  const chip = [styles.chip, { backgroundColor: colors.chip, color: colors.textSecondary }];
   const failed = error ? (
     <FormMessage tone="error" text={`${error} What you filled in is still here.`} />
   ) : null;
@@ -47,11 +50,13 @@ export default function DuplicateCheckScreen() {
   // The match couldn't be joined any more, and nothing else looks like it.
   if (!match) {
     return (
-      <View style={styles.screen}>
+      <View style={[styles.screen, { backgroundColor: colors.background }]}>
         <ScreenHeader title="Already reported?" />
         <View style={styles.gone}>
           {failed}
-          <Text style={styles.intro}>No other open report looks like yours.</Text>
+          <Text style={[styles.intro, { color: colors.textSecondary }]}>
+            No other open report looks like yours.
+          </Text>
           <Button
             label={busy ? 'Sending…' : 'Submit as new'}
             onPress={() => submitAsNew()}
@@ -69,26 +74,26 @@ export default function DuplicateCheckScreen() {
   const fixed = match.report.status === 'resolved';
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: colors.background }]}>
       <ScreenHeader title="Already reported?" />
 
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.intro}>
+        <Text style={[styles.intro, { color: colors.textSecondary }]}>
           {fixed
             ? 'We found a report like yours close by, but the LGU marked it fixed. If the problem is back, report it again so they see it.'
             : 'We found a report that looks like yours, close by. If it’s the same problem, add yours to it. Your photo still goes to the LGU.'}
         </Text>
 
-        <View style={styles.matchCard}>
-          <View style={styles.compare}>
+        <View
+          style={[
+            styles.matchCard,
+            { backgroundColor: colors.surface, borderColor: colors.primary },
+          ]}
+        >
+          <View style={[styles.compare, { backgroundColor: colors.surface }]}>
             <View style={styles.compareHalf}>
-              <PhotoThumb
-                uri={draft.photos[0]?.uri}
-                tone="#DBD8D3"
-                showIcon={false}
-                style={styles.comparePhoto}
-              />
-              <Text style={styles.photoTag}>Yours</Text>
+              <PhotoThumb uri={draft.photos[0]?.uri} showIcon={false} style={styles.comparePhoto} />
+              <Text style={[styles.photoTag, { backgroundColor: colors.photoBadge }]}>Yours</Text>
             </View>
             <View style={styles.compareHalf}>
               <PhotoThumb
@@ -96,16 +101,18 @@ export default function DuplicateCheckScreen() {
                 showIcon={false}
                 style={styles.comparePhoto}
               />
-              <Text style={styles.photoTag}>Existing</Text>
+              <Text style={[styles.photoTag, { backgroundColor: colors.photoBadge }]}>
+                Existing
+              </Text>
             </View>
           </View>
 
           <View style={styles.matchBody}>
-            <Text style={styles.matchTitle}>{match.report.title}</Text>
+            <Text style={[styles.matchTitle, { color: colors.text }]}>{match.report.title}</Text>
             <View style={styles.chips}>
-              <Text style={styles.chip}>{formatDistance(match.distance)} away</Text>
-              <Text style={styles.chip}>Reported {formatAgo(new Date(match.report.createdAt))}</Text>
-              <Text style={styles.chip}>
+              <Text style={chip}>{formatDistance(match.distance)} away</Text>
+              <Text style={chip}>Reported {formatAgo(new Date(match.report.createdAt))}</Text>
+              <Text style={chip}>
                 {people === 0
                   ? 'You reported it'
                   : `${people} ${people === 1 ? 'person' : 'people'} reported`}
@@ -114,25 +121,33 @@ export default function DuplicateCheckScreen() {
             <View style={styles.statusRow}>
               <StatusBadge status={match.report.status} />
               {match.report.statusNote ? (
-                <Text style={styles.statusNote}>{match.report.statusNote}</Text>
+                <Text style={[styles.statusNote, { color: colors.textSecondary }]}>
+                  {match.report.statusNote}
+                </Text>
               ) : null}
             </View>
           </View>
         </View>
 
         {others.map(({ report, distance }) => (
-          <View key={report.id} style={styles.otherCard}>
+          <View
+            key={report.id}
+            style={[
+              styles.otherCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
             <PhotoThumb uri={report.thumbnailUrl} showIcon={false} size={52} />
             <View style={styles.otherBody}>
-              <Text style={styles.otherTitle}>{report.title}</Text>
-              <Text style={styles.otherMeta}>
+              <Text style={[styles.otherTitle, { color: colors.text }]}>{report.title}</Text>
+              <Text style={[styles.otherMeta, { color: colors.textMuted }]}>
                 {formatDistance(distance)} away · {formatAgo(new Date(report.createdAt))} ·{' '}
                 {statusLabels[report.status]}
               </Text>
             </View>
             <Link
               href={{ pathname: '/report/[id]', params: { id: report.id } }}
-              style={styles.view}
+              style={[styles.view, { color: colors.primary }]}
             >
               View
             </Link>
@@ -140,7 +155,16 @@ export default function DuplicateCheckScreen() {
         ))}
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+      <View
+        style={[
+          styles.footer,
+          {
+            paddingBottom: Math.max(insets.bottom, 16),
+            backgroundColor: colors.surface,
+            borderTopColor: colors.borderStrong,
+          },
+        ]}
+      >
         {failed}
         {fixed ? (
           <Button
@@ -161,30 +185,29 @@ export default function DuplicateCheckScreen() {
           onPress={() => submitAsNew(match.report.id)}
           disabled={busy}
         />
-        <Text style={styles.footerNote}>Not sure? Pick Different. LGU staff check every match.</Text>
+        <Text style={[styles.footerNote, { color: colors.textSecondary }]}>
+          Not sure? Pick Different. LGU staff check every match.
+        </Text>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
+  screen: { flex: 1 },
   content: { padding: 16, gap: 16 },
   gone: { paddingHorizontal: 16, paddingBottom: 16, gap: 16 },
   intro: {
     ...type.body,
     fontSize: 16.5,
     lineHeight: 24,
-    color: colors.textSecondary,
   },
   matchCard: {
-    backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: 2,
-    borderColor: colors.primary,
     overflow: 'hidden',
   },
-  compare: { flexDirection: 'row', gap: 2, backgroundColor: colors.surface },
+  compare: { flexDirection: 'row', gap: 2 },
   compareHalf: { flex: 1 },
   comparePhoto: { width: '100%', height: 128, borderRadius: 0 },
   photoTag: {
@@ -195,8 +218,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 6,
-    backgroundColor: colors.photoBadge,
-    color: colors.onPrimary,
+    color: '#FFFFFF',
     fontFamily: fonts.semibold,
     fontSize: 13,
   },
@@ -205,7 +227,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semibold,
     fontSize: 18,
     lineHeight: 23,
-    color: colors.text,
   },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: {
@@ -213,10 +234,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: radius.pill,
-    backgroundColor: '#EEF0F3',
     fontFamily: fonts.medium,
     fontSize: 14,
-    color: colors.textSecondary,
   },
   statusRow: {
     flexDirection: 'row',
@@ -224,38 +243,32 @@ const styles = StyleSheet.create({
     gap: 8,
     flexWrap: 'wrap',
   },
-  statusNote: { ...type.meta, fontSize: 14.5, color: colors.textSecondary },
+  statusNote: { ...type.meta, fontSize: 14.5 },
   otherCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     padding: 12,
-    backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.border,
   },
   otherBody: { flex: 1, gap: 2 },
-  otherTitle: { fontFamily: fonts.semibold, fontSize: 16, color: colors.text },
+  otherTitle: { fontFamily: fonts.semibold, fontSize: 16 },
   otherMeta: { ...type.meta, fontSize: 14 },
   view: {
     fontFamily: fonts.semibold,
     fontSize: 15,
-    color: colors.primary,
     textDecorationLine: 'underline',
   },
   footer: {
     gap: 10,
     paddingHorizontal: 16,
     paddingTop: 12,
-    backgroundColor: colors.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderStrong,
   },
   footerNote: {
     ...type.small,
     fontSize: 13.5,
     textAlign: 'center',
-    color: colors.textSecondary,
   },
 });

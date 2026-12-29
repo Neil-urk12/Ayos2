@@ -1,6 +1,6 @@
 import { StyleSheet, View, type DimensionValue } from 'react-native';
 
-import { colors } from '../../constants/design';
+import { useTheme } from '../../data/theme-store';
 
 type Road = { at: DimensionValue; width: number; angle: number };
 
@@ -20,15 +20,19 @@ const down: Road[] = [
  * Stylised street grid that stands in for a real map tile layer.
  */
 export function MapBackdrop() {
+  const { colors } = useTheme();
+  const park = [styles.park, { backgroundColor: colors.mapPark }];
+  const roadColor = { backgroundColor: colors.mapRoad };
   return (
-    <View style={styles.map} pointerEvents="none">
-      <View style={[styles.park, { top: '9%', left: '5%', width: '31%', height: '15%' }]} />
-      <View style={[styles.park, { top: '39%', left: '64%', width: '28%', height: '13%' }]} />
+    <View style={[styles.map, { backgroundColor: colors.map }]} pointerEvents="none">
+      <View style={[park, { top: '9%', left: '5%', width: '31%', height: '15%' }]} />
+      <View style={[park, { top: '39%', left: '64%', width: '28%', height: '13%' }]} />
       {across.map((road) => (
         <View
           key={`a${road.at}`}
           style={[
             styles.across,
+            roadColor,
             { top: road.at, height: road.width, transform: [{ rotate: `${road.angle}deg` }] },
           ]}
         />
@@ -38,6 +42,7 @@ export function MapBackdrop() {
           key={`d${road.at}`}
           style={[
             styles.down,
+            roadColor,
             { left: road.at, width: road.width, transform: [{ rotate: `${road.angle}deg` }] },
           ]}
         />
@@ -47,8 +52,8 @@ export function MapBackdrop() {
 }
 
 const styles = StyleSheet.create({
-  map: { ...StyleSheet.absoluteFill, backgroundColor: colors.map, overflow: 'hidden' },
-  park: { position: 'absolute', backgroundColor: colors.mapPark, borderRadius: 6 },
-  across: { position: 'absolute', left: '-50%', width: '200%', backgroundColor: colors.mapRoad },
-  down: { position: 'absolute', top: '-50%', height: '200%', backgroundColor: colors.mapRoad },
+  map: { ...StyleSheet.absoluteFill, overflow: 'hidden' },
+  park: { position: 'absolute', borderRadius: 6 },
+  across: { position: 'absolute', left: '-50%', width: '200%' },
+  down: { position: 'absolute', top: '-50%', height: '200%' },
 });

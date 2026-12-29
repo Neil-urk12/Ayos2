@@ -25,7 +25,7 @@ import { FormMessage } from '../components/ayos/form-message';
 import { Icon } from '../components/ayos/icon';
 import { PlacePreview } from '../components/ayos/place-preview';
 import { HeaderNote, ScreenHeader } from '../components/ayos/screen-header';
-import { colors, fonts, radius, type } from '../constants/design';
+import { fonts, radius, type } from '../constants/design';
 import {
   categoryLabels,
   categoryOrder,
@@ -36,6 +36,7 @@ import {
 import { useAuth } from '../data/auth-store';
 import { MAX_PHOTOS } from '../data/reports-feed';
 import { feed, useAction, useFeed, useUserPosition } from '../data/reports-store';
+import { useTheme } from '../data/theme-store';
 import { PINNED_ACCURACY, placeAt, useCurrentPlace } from '../lib/location';
 import { openPinPicker, useOnPinPicked } from '../lib/pin-picker';
 import { showSent } from '../lib/show-sent';
@@ -78,6 +79,7 @@ async function pickPhoto(fromLibrary: boolean): Promise<DraftPhoto | null> {
 
 export default function CreateReportScreen() {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   const userPosition = useUserPosition();
   const { isGuest } = useAuth();
   // Kept outside this screen, so that it's still there after going back, or signing in again.
@@ -123,6 +125,7 @@ export default function CreateReportScreen() {
   }
   if (!description.trim()) missing.description = 'Describe the problem in a few words.';
   const errors = showErrors ? missing : {};
+  const invalid = [styles.invalid, { borderColor: colors.danger }];
   const { busy, error, run } = useAction('Couldn’t send your report');
   const scrollRef = useRef<ScrollViewInstance>(null);
   // Where each required field sits in the form, so Continue can scroll to the first missing one.
@@ -135,11 +138,14 @@ export default function CreateReportScreen() {
   // Guests can't send reports, so say so up front.
   if (isGuest) {
     return (
-      <View style={styles.screen}>
+      <View style={[styles.screen, { backgroundColor: colors.background }]}>
         <ScreenHeader title="New report" />
         <View style={styles.guest}>
           <Icon name="user" size={26} color={colors.primary} />
-          <Text style={styles.guestText} accessibilityRole="alert">
+          <Text
+            style={[styles.guestText, { color: colors.textSecondary }]}
+            accessibilityRole="alert"
+          >
             Guests can browse reports but can’t send or join one. To report a problem, sign out and
             create an account.
           </Text>
@@ -147,6 +153,9 @@ export default function CreateReportScreen() {
       </View>
     );
   }
+
+  const locationName = [styles.locationName, { color: colors.text }];
+  const locationMeta = [styles.locationMeta, { color: colors.textSecondary }];
 
   const addPhoto = (fromLibrary: boolean) => {
     pickPhoto(fromLibrary)
@@ -203,7 +212,7 @@ export default function CreateReportScreen() {
   };
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: colors.background }]}>
       <ScreenHeader title="New report" right={<HeaderNote>Draft saved</HeaderNote>} />
 
       <KeyboardAvoidingView
@@ -218,11 +227,16 @@ export default function CreateReportScreen() {
           keyboardShouldPersistTaps="handled"
         >
           {/* FR-14: safe-reporting reminder, before anything else on the form. */}
-          <View style={styles.safety} accessibilityRole="alert">
+          <View
+            style={[styles.safety, { backgroundColor: colors.primarySoft }]}
+            accessibilityRole="alert"
+          >
             <Icon name="shield" size={22} color={colors.primary} />
             <View style={styles.safetyText}>
-              <Text style={styles.safetyTitle}>Report only when it’s safe</Text>
-              <Text style={styles.safetyBody}>
+              <Text style={[styles.safetyTitle, { color: colors.text }]}>
+                Report only when it’s safe
+              </Text>
+              <Text style={[styles.safetyBody, { color: colors.textSecondary }]}>
                 Pull over before using your phone, and stay off the road while taking photos.
               </Text>
             </View>
@@ -244,14 +258,20 @@ export default function CreateReportScreen() {
                   accessibilityLabel={`Photo ${index + 1}, taken ${photo.takenAt}`}
                   accessibilityHint="Removes this photo"
                   onPress={() => removePhoto(photo)}
-                  style={({ pressed }) => [styles.photo, pressed && styles.pressed]}
+                  style={({ pressed }) => [
+                    styles.photo,
+                    { backgroundColor: colors.photo },
+                    pressed && styles.pressed,
+                  ]}
                 >
                   <Image
                     source={{ uri: photo.uri }}
                     style={StyleSheet.absoluteFill}
                     contentFit="cover"
                   />
-                  <Text style={styles.photoBadge}>Taken {photo.takenAt}</Text>
+                  <Text style={[styles.photoBadge, { backgroundColor: colors.photoBadge }]}>
+                    Taken {photo.takenAt}
+                  </Text>
                 </Pressable>
               ))}
               {photos.length < MAX_PHOTOS && (
@@ -261,19 +281,19 @@ export default function CreateReportScreen() {
                   onPress={choosePhotoSource}
                   style={({ pressed }) => [
                     styles.addPhoto,
-                    errors.photo && styles.invalidDashed,
+                    { borderColor: errors.photo ? colors.danger : colors.borderDashed },
                     pressed && styles.pressed,
                   ]}
                 >
                   <Icon name="camera" size={26} color={colors.textSecondary} />
-                  <Text style={styles.addPhotoText}>
+                  <Text style={[styles.addPhotoText, { color: colors.textSecondary }]}>
                     {photos.length === 0 ? 'Add photo' : 'Add angle'}
                   </Text>
                 </Pressable>
               )}
             </ScrollView>
             <FieldError text={errors.photo} />
-            <Text style={styles.hint}>
+            <Text style={[styles.hint, { color: colors.textMuted }]}>
               Avoid faces and plate numbers. Up to 3 photos. Tap a photo to remove it.
             </Text>
           </View>
@@ -293,11 +313,21 @@ export default function CreateReportScreen() {
                     onPress={() => feed.editDraft({ category: option })}
                     style={[
                       styles.category,
-                      errors.category && styles.invalid,
-                      selected && styles.categorySelected,
+                      { borderColor: colors.borderStrong, backgroundColor: colors.surface },
+                      errors.category && invalid,
+                      selected && [
+                        styles.categorySelected,
+                        { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+                      ],
                     ]}
                   >
-                    <Text style={[styles.categoryText, selected && styles.categoryTextSelected]}>
+                    <Text
+                      style={[
+                        styles.categoryText,
+                        { color: selected ? colors.onPrimarySoft : colors.text },
+                        selected && styles.categoryTextSelected,
+                      ]}
+                    >
                       {categoryLabels[option]}
                     </Text>
                   </Pressable>
@@ -311,7 +341,13 @@ export default function CreateReportScreen() {
             <FieldLabel required invalid={!!errors.location}>
               Location
             </FieldLabel>
-            <View style={[styles.locationCard, errors.location && styles.invalid]}>
+            <View
+              style={[
+                styles.locationCard,
+                { borderColor: colors.border, backgroundColor: colors.surface },
+                errors.location && invalid,
+              ]}
+            >
               <PlacePreview
                 coordinate={place ? { latitude: place.latitude, longitude: place.longitude } : null}
               />
@@ -319,17 +355,17 @@ export default function CreateReportScreen() {
                 {pinning ? (
                   <>
                     <ActivityIndicator color={colors.primary} />
-                    <Text style={[styles.locationMeta, styles.locationText]}>
+                    <Text style={[locationMeta, styles.locationText]}>
                       Getting the pinned address…
                     </Text>
                   </>
                 ) : pinned ? (
                   <>
                     <View style={styles.locationText}>
-                      <Text style={styles.locationName}>
+                      <Text style={locationName}>
                         {place.street}, {place.area}
                       </Text>
-                      <Text style={styles.locationMeta}>Pinned on the map</Text>
+                      <Text style={locationMeta}>Pinned on the map</Text>
                     </View>
                     <Button
                       label="Use GPS"
@@ -342,10 +378,10 @@ export default function CreateReportScreen() {
                 ) : place ? (
                   <>
                     <View style={styles.locationText}>
-                      <Text style={styles.locationName}>
+                      <Text style={locationName}>
                         {place.street}, {place.area}
                       </Text>
-                      <Text style={styles.locationMeta}>
+                      <Text style={locationMeta}>
                         From GPS · accurate to about {place.accuracy} m
                       </Text>
                     </View>
@@ -360,9 +396,7 @@ export default function CreateReportScreen() {
                 ) : placeState.status === 'loading' || placeState.status === 'ready' ? (
                   <>
                     <ActivityIndicator color={colors.primary} />
-                    <Text style={[styles.locationMeta, styles.locationText]}>
-                      Finding your location…
-                    </Text>
+                    <Text style={[locationMeta, styles.locationText]}>Finding your location…</Text>
                     {/* A GPS fix can take a while indoors; let the user start over. */}
                     <Button
                       label="Try again"
@@ -375,12 +409,12 @@ export default function CreateReportScreen() {
                 ) : (
                   <>
                     <View style={styles.locationText}>
-                      <Text style={styles.locationName} accessibilityRole="alert">
+                      <Text style={locationName} accessibilityRole="alert">
                         {placeState.status === 'denied'
                           ? 'Location is off for Ayos'
                           : 'Couldn’t get your location'}
                       </Text>
-                      <Text style={styles.locationMeta}>
+                      <Text style={locationMeta}>
                         {placeState.status === 'denied'
                           ? 'Allow location, or set the spot on the map below.'
                           : 'Turn on location services, or set the spot on the map below.'}
@@ -427,28 +461,54 @@ export default function CreateReportScreen() {
               accessibilityLabel="Short description"
               multiline
               maxLength={280}
-              style={[styles.description, errors.description && styles.invalid]}
+              style={[
+                styles.description,
+                {
+                  borderColor: colors.borderStrong,
+                  backgroundColor: colors.surface,
+                  color: colors.text,
+                },
+                errors.description && invalid,
+              ]}
             />
             <FieldError text={errors.description} />
           </View>
 
-          <View style={styles.dangerCard}>
+          <View
+            style={[
+              styles.dangerCard,
+              { borderColor: colors.border, backgroundColor: colors.surface },
+            ]}
+          >
             <View style={styles.dangerText}>
-              <Text style={styles.dangerTitle}>Is it a danger to people right now?</Text>
-              <Text style={styles.dangerMeta}>Helps the LGU judge public safety impact</Text>
+              <Text style={[styles.dangerTitle, { color: colors.text }]}>
+                Is it a danger to people right now?
+              </Text>
+              <Text style={[styles.dangerMeta, { color: colors.textSecondary }]}>
+                Helps the LGU judge public safety impact
+              </Text>
             </View>
             <Switch
               value={danger}
               onValueChange={(value) => feed.editDraft({ danger: value })}
               accessibilityLabel="Danger to people right now"
               trackColor={{ false: colors.borderStrong, true: colors.primary }}
-              thumbColor={colors.surface}
+              thumbColor={danger ? colors.onPrimary : '#FFFFFF'}
               ios_backgroundColor={colors.borderStrong}
             />
           </View>
         </ScrollView>
 
-        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+        <View
+          style={[
+            styles.footer,
+            {
+              paddingBottom: Math.max(insets.bottom, 16),
+              backgroundColor: colors.surface,
+              borderTopColor: colors.borderStrong,
+            },
+          ]}
+        >
           {showErrors && Object.keys(missing).length > 0 ? (
             <FormMessage tone="error" text="Fill in the highlighted fields to continue." />
           ) : null}
@@ -469,21 +529,23 @@ function FieldLabel({
   required?: boolean;
   invalid?: boolean;
 }) {
+  const { colors } = useTheme();
   return (
-    <Text style={[styles.label, invalid && styles.labelInvalid]}>
+    <Text style={[styles.label, { color: invalid ? colors.danger : colors.text }]}>
       {children}
-      {required ? <Text style={styles.required}> *</Text> : null}
+      {required ? <Text style={{ color: colors.danger }}> *</Text> : null}
     </Text>
   );
 }
 
 /** Why a required field is missing, shown under it (FR-22). */
 function FieldError({ text }: { text?: string }) {
+  const { colors } = useTheme();
   if (!text) return null;
   return (
     <View style={styles.fieldError} accessibilityRole="alert" accessibilityLiveRegion="polite">
       <Icon name="alert" size={15} color={colors.danger} />
-      <Text style={styles.fieldErrorText}>{text}</Text>
+      <Text style={[styles.fieldErrorText, { color: colors.danger }]}>{text}</Text>
     </View>
   );
 }
@@ -492,35 +554,30 @@ const PHOTO_WIDTH = 150;
 const PHOTO_HEIGHT = 112;
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
+  screen: { flex: 1 },
   flex: { flex: 1 },
   guest: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 14 },
-  guestText: { ...type.body, color: colors.textSecondary, textAlign: 'center', maxWidth: 280 },
+  guestText: { ...type.body, textAlign: 'center', maxWidth: 280 },
   content: { padding: 16, paddingTop: 20, gap: 26 },
   safety: {
     flexDirection: 'row',
     gap: 12,
     padding: 14,
     borderRadius: radius.lg,
-    backgroundColor: colors.primarySoft,
   },
   safetyText: { flex: 1, gap: 2 },
-  safetyTitle: { fontFamily: fonts.semibold, fontSize: 15.5, color: colors.text },
-  safetyBody: { ...type.meta, fontSize: 14, lineHeight: 19, color: colors.textSecondary },
+  safetyTitle: { fontFamily: fonts.semibold, fontSize: 15.5 },
+  safetyBody: { ...type.meta, fontSize: 14, lineHeight: 19 },
   field: { gap: 10 },
   label: { ...type.label, fontSize: 16 },
-  required: { color: colors.danger },
-  labelInvalid: { color: colors.danger },
-  invalid: { borderColor: colors.danger, borderWidth: 1.5 },
-  invalidDashed: { borderColor: colors.danger },
+  invalid: { borderWidth: 1.5 },
   fieldError: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  fieldErrorText: { ...type.small, fontSize: 13.5, color: colors.danger, flex: 1 },
+  fieldErrorText: { ...type.small, fontSize: 13.5, flex: 1 },
   photos: { gap: 10 },
   photo: {
     width: PHOTO_WIDTH,
     height: PHOTO_HEIGHT,
     borderRadius: 14,
-    backgroundColor: colors.photo,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -533,8 +590,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 6,
-    backgroundColor: colors.photoBadge,
-    color: colors.onPrimary,
+    color: '#FFFFFF',
     fontFamily: fonts.semibold,
     fontSize: 13,
   },
@@ -544,7 +600,6 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1.5,
     borderStyle: 'dashed',
-    borderColor: '#A9B1BC',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
@@ -552,10 +607,9 @@ const styles = StyleSheet.create({
   addPhotoText: {
     fontFamily: fonts.medium,
     fontSize: 15,
-    color: colors.textSecondary,
   },
   pressed: { opacity: 0.6 },
-  hint: { ...type.small, fontSize: 13.5, color: colors.textMuted },
+  hint: { ...type.small, fontSize: 13.5 },
   categories: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },
   category: {
     flexBasis: '47%',
@@ -563,22 +617,15 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  categorySelected: {
-    borderWidth: 2,
-    borderColor: colors.primary,
-    backgroundColor: colors.primarySoft,
-  },
+  categorySelected: { borderWidth: 2 },
   categoryText: {
     fontFamily: fonts.medium,
     fontSize: 15.5,
-    color: colors.text,
   },
-  categoryTextSelected: { fontFamily: fonts.semibold, color: '#1E3A8A' },
+  categoryTextSelected: { fontFamily: fonts.semibold },
   pinRow: {
     paddingHorizontal: 14,
     paddingBottom: 14,
@@ -587,8 +634,6 @@ const styles = StyleSheet.create({
   locationCard: {
     borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
     overflow: 'hidden',
   },
   locationRow: {
@@ -602,9 +647,8 @@ const styles = StyleSheet.create({
   locationName: {
     fontFamily: fonts.semibold,
     fontSize: 16,
-    color: colors.text,
   },
-  locationMeta: { ...type.meta, fontSize: 13.5, color: colors.textSecondary },
+  locationMeta: { ...type.meta, fontSize: 13.5 },
   adjust: { paddingHorizontal: 12 },
   description: {
     minHeight: 60,
@@ -614,12 +658,9 @@ const styles = StyleSheet.create({
     paddingBottom: 11,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.surface,
     fontFamily: fonts.regular,
     fontSize: 16,
     lineHeight: 21,
-    color: colors.text,
     textAlignVertical: 'top',
   },
   dangerCard: {
@@ -629,18 +670,14 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
   },
   dangerText: { flex: 1, gap: 2 },
-  dangerTitle: { fontFamily: fonts.semibold, fontSize: 16, color: colors.text },
-  dangerMeta: { ...type.meta, fontSize: 14, color: colors.textSecondary },
+  dangerTitle: { fontFamily: fonts.semibold, fontSize: 16 },
+  dangerMeta: { ...type.meta, fontSize: 14 },
   footer: {
     gap: 10,
     paddingHorizontal: 16,
     paddingTop: 12,
-    backgroundColor: colors.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderStrong,
   },
 });

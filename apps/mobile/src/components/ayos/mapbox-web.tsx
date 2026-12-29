@@ -10,7 +10,8 @@ const WebView = RNWebView as unknown as ComponentType<
   AndroidWebViewProps & { ref?: Ref<WebViewHandle> }
 >;
 
-import { colors } from '../../constants/design';
+import type { ColorPalette } from '../../constants/theme';
+import { useTheme } from '../../data/theme-store';
 import type { LatLng } from '../../lib/location';
 
 /**
@@ -62,12 +63,13 @@ export function MapboxWeb({
   onMarkerPress,
   onCenterChange,
 }: Props) {
+  const { colors } = useTheme();
   const webRef = useRef<WebViewHandle>(null);
   const loaded = useRef(false);
 
-  // Built once: later changes go through window.ayosUpdate so the map keeps its position.
+  // Built once per theme: other changes go through window.ayosUpdate so the map keeps its position.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const html = useMemo(() => buildHtml(center, zoom, interactive), []);
+  const html = useMemo(() => buildHtml(center, zoom, interactive, colors), [colors]);
 
   const state = JSON.stringify({ markers, user, followUserOnce, pin, bottomInset });
   const push = () => {
@@ -101,7 +103,7 @@ export function MapboxWeb({
     <View style={StyleSheet.absoluteFill} pointerEvents={interactive ? 'auto' : 'none'}>
       <WebView
         ref={webRef}
-        style={styles.web}
+        style={[styles.web, { backgroundColor: colors.map }]}
         source={{ html, baseUrl: 'https://localhost/' }}
         originWhitelist={['*']}
         onMessage={onMessage}
@@ -114,7 +116,7 @@ export function MapboxWeb({
 }
 
 const styles = StyleSheet.create({
-  web: { flex: 1, backgroundColor: colors.map },
+  web: { flex: 1 },
 });
 
 const ICONS: Record<WebMarkerIcon, string> = {
@@ -124,7 +126,7 @@ const ICONS: Record<WebMarkerIcon, string> = {
   bulb: '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>',
 };
 
-function buildHtml(center: LatLng, zoom: number, interactive: boolean) {
+function buildHtml(center: LatLng, zoom: number, interactive: boolean, colors: ColorPalette) {
   const config = JSON.stringify({
     token: TOKEN,
     center: [center.longitude, center.latitude],

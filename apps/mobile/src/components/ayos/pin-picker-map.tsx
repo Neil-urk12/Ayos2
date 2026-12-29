@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-n
 
 import { MapBackdrop } from './map-backdrop';
 import type { PinPickerMapProps } from './pin-picker-shared';
-import { colors } from '../../constants/design';
+import { useTheme } from '../../data/theme-store';
 import { fromMapPosition, toMapPosition } from '../../lib/location';
 
 /**
@@ -11,6 +11,7 @@ import { fromMapPosition, toMapPosition } from '../../lib/location';
  * (the same one the web map uses). Tapping it moves the pin there.
  */
 export function PinPickerMap({ start, onChange }: PinPickerMapProps) {
+  const { colors } = useTheme();
   const [spot, setSpot] = useState(() => toMapPosition(start));
   const [size, setSize] = useState({ width: 1, height: 1 });
 
@@ -26,7 +27,7 @@ export function PinPickerMap({ start, onChange }: PinPickerMapProps) {
 
   return (
     <Pressable
-      style={styles.wrap}
+      style={[styles.wrap, { backgroundColor: colors.map }]}
       onPress={move}
       onLayout={(e) => setSize(e.nativeEvent.layout)}
       accessibilityLabel="Map. Tap where the problem is to move the pin."
@@ -36,8 +37,8 @@ export function PinPickerMap({ start, onChange }: PinPickerMapProps) {
         style={[styles.pinWrap, { left: `${spot.x * 100}%`, top: `${spot.y * 100}%` }]}
         pointerEvents="none"
       >
-        <View style={styles.pin}>
-          <View style={styles.dot} />
+        <View style={[styles.pin, { backgroundColor: colors.danger, borderColor: colors.surface }]}>
+          <View style={[styles.dot, { backgroundColor: colors.surface }]} />
         </View>
       </View>
     </Pressable>
@@ -47,7 +48,7 @@ export function PinPickerMap({ start, onChange }: PinPickerMapProps) {
 const PIN = 34;
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: colors.map, overflow: 'hidden' },
+  wrap: { flex: 1, overflow: 'hidden' },
   pinWrap: { position: 'absolute', marginLeft: -PIN / 2, marginTop: -PIN * 1.2 },
   pin: {
     width: PIN,
@@ -55,11 +56,9 @@ const styles = StyleSheet.create({
     borderRadius: PIN / 2,
     borderBottomRightRadius: 0,
     transform: [{ rotate: '45deg' }],
-    backgroundColor: colors.danger,
     borderWidth: 3,
-    borderColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.surface },
+  dot: { width: 10, height: 10, borderRadius: 5 },
 });
