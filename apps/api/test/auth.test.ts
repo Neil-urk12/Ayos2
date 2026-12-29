@@ -1,7 +1,7 @@
 import { inspect } from 'node:util';
 
 import { sql } from 'drizzle-orm';
-import { expect, onTestFinished, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 
 import { createAuth } from '../src/auth.ts';
 import { session } from '../src/db/schema.ts';
@@ -24,6 +24,7 @@ test('signing up creates a resident who can read their profile', async () => {
     email: 'ana@example.com',
     lgu: 'Cebu City',
     role: 'resident',
+    createdAt: expect.any(String),
   });
 });
 
@@ -115,6 +116,85 @@ test('signing in needs the right password, and signing out ends the session', as
 
   await call('POST', '/api/auth/sign-out', { cookie, body: {} });
   expect((await call('GET', '/api/me', { cookie })).status).toBe(401);
+});
+
+describe('the app, which has no cookies and sends no Origin', () => {
+  const app = { origin: null };
+
+  async function setup() {
+    const api = await testApi();
+    await api.signUp(ana.email);
+    const response = await api.call('POST', '/api/auth/sign-in/email', {
+      ...app,
+      body: { email: ana.email, password: PASSWORD },
+    });
+    const token = response.headers.get('set-auth-token')!;
+    const status = async (method: string, path: string, options: object = {}) =>
+      (await api.call(method, path, { ...app, ...options })).status;
+    return { ...api, response, token, status };
+  }
+
+  test('signs in with a token, which works until it signs out', async () => {
+    const { token, status, db } = await setup();
+    const phone = { token: 'ExponentPushToken[phone]' };
+    expect(await status('GET', '/api/me', { token })).toBe(200);
+    expect(await status('PUT', '/api/devices', { token, body: phone })).toBe(204);
+    expect(await status('DELETE', '/api/devices', { token, body: phone })).toBe(204);
+
+    const before = (await db.select().from(session)).length;
+    expect(await status('POST', '/api/auth/sign-out', { token })).toBe(200);
+    expect(await db.select().from(session)).toHaveLength(before - 1);
+    expect(await status('GET', '/api/me', { token })).toBe(401);
+  });
+
+  test('an active session is renewed without a new token', async () => {
+    const { call, db, token } = await setup();
+    const day = 24 * 60 * 60 * 1000;
+    await db.update(session).set({ expiresAt: new Date(Date.now() + 5 * day) });
+    const response = await call('GET', '/api/me', { ...app, token });
+    expect(response.status).toBe(200);
+    expect(response.headers.has('set-auth-token')).toBe(false);
+    const renewed = (await db.select().from(session)).filter(
+      ({ expiresAt }) => expiresAt.getTime() > Date.now() + 6 * day,
+    );
+    expect(renewed.map((row) => row.token)).toEqual([token.split('.')[0]]);
+  });
+
+  test('a token that was made up, changed or not signed is refused', async () => {
+    const { response, token, status } = await setup();
+    const { token: unsigned } = (await response.json()) as { token: string };
+    expect(token.startsWith(`${unsigned}.`)).toBe(true);
+    for (const wrong of [unsigned, 'made-up', `made-up.${token.split('.')[1]}`, `${unsigned}.x`]) {
+      expect(await status('GET', '/api/me', { token: wrong })).toBe(401);
+    }
+  });
+
+  test('another site can’t use a token either', async () => {
+    const { token, status } = await setup();
+    const evil = { token, origin: 'https://evil.example', body: { name: 'Hacked' } };
+    expect(await status('PUT', '/api/devices', evil)).toBe(403);
+  });
+});
+
+test('a browser never sees the token, so scripts can’t take it', async () => {
+  const { call, db, signUp } = await testApi();
+  const cookie = await signUp(ana.email);
+  const body = { email: ana.email, password: PASSWORD };
+  const renewable = () =>
+    db.update(session).set({ expiresAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000) });
+  await renewable();
+  const answers = [
+    await call('POST', '/api/auth/sign-in/email', { body }),
+    await call('POST', '/api/auth/sign-up/email', { body: { ...ana, email: 'ben@example.com' } }),
+    // Browsers leave out the Origin when a page reads from its own address. Both renew the session.
+    await call('GET', '/api/auth/get-session', { cookie, origin: null }),
+    await renewable().then(() => call('GET', '/api/me', { cookie, origin: null })),
+  ];
+  for (const answer of answers) {
+    expect(answer.status).toBe(200);
+    expect(answer.headers.getSetCookie()).toHaveLength(1);
+    expect(answer.headers.has('set-auth-token')).toBe(false);
+  }
 });
 
 test('an active session is renewed in the browser as well as in the database', async () => {

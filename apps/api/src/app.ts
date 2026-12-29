@@ -63,7 +63,15 @@ export function createApp<Bindings extends object>(services: (env: Bindings) => 
 
   app.route('/photos', photoFileRoutes);
 
-  app.on(['GET', 'POST'], '/api/auth/*', (c) => c.get('auth').handler(c.req.raw));
+  app.on(['GET', 'POST'], '/api/auth/*', async (c) => {
+    const response = await c.get('auth').handler(c.req.raw);
+    // How the app gets its session token. A browser has the token in a cookie that scripts can't
+    // read, and would show it to them here. It always sends an Origin with a POST.
+    if (c.req.method !== 'POST' || c.req.header('origin')) {
+      response.headers.delete('set-auth-token');
+    }
+    return response;
+  });
 
   // Better Auth checks this for its own routes. Without it, another site could make changes with a
   // signed-in person's cookie. The mobile app sends no Origin, and a browser always does.
@@ -100,8 +108,8 @@ export function createApp<Bindings extends object>(services: (env: Bindings) => 
   app.use('/api/*', sameUser);
 
   app.get('/api/me', requireUser, (c) => {
-    const { id, name, email, lgu, role } = c.get('user')!;
-    return c.json({ id, name, email, lgu, role });
+    const { id, name, email, lgu, role, createdAt } = c.get('user')!;
+    return c.json({ id, name, email, lgu, role, createdAt });
   });
 
   app.route('/api/reports', reportRoutes);

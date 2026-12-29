@@ -49,7 +49,10 @@ type CallOptions = {
   body?: unknown;
   cookie?: string;
   ip?: string;
-  origin?: string;
+  /** The dashboard's, unless it says otherwise. Null for none, like the app. */
+  origin?: string | null;
+  /** The app's session token. */
+  token?: string;
   expectedUser?: string;
 };
 
@@ -72,18 +75,19 @@ export async function testApi() {
   let calls = 0;
   async function call(method: string, path: string, options: CallOptions = {}) {
     calls += 1;
-    const { body, cookie, origin = DASHBOARD, expectedUser } = options;
+    const { body, cookie, token, origin = DASHBOARD, expectedUser } = options;
     const isBytes = body instanceof Uint8Array;
     return app.request(`${API}${path}`, {
       method,
       headers: {
-        origin,
+        ...(origin === null ? {} : { origin }),
         // A new visitor each time, so only the rate limit test runs into the limit.
         'cf-connecting-ip': options.ip ?? `10.0.${calls >> 8}.${calls & 255}`,
         ...(body === undefined
           ? {}
           : { 'content-type': isBytes ? 'image/jpeg' : 'application/json' }),
         ...(cookie ? { cookie } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
         ...(expectedUser === undefined ? {} : { 'x-expected-user': expectedUser }),
       },
       body: body === undefined || isBytes ? (body as BodyInit | undefined) : JSON.stringify(body),
