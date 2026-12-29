@@ -71,5 +71,5 @@ export const darkColors = {
   mapPark: '#1A2420',
 } as const;
 
-export type ColorPalette = typeof lightColors;
+export type ColorPalette = Record<keyof typeof lightColors, string>;
 export type ColorMode = 'light' | 'dark' | 'system';
