@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -6,9 +7,20 @@ import { Icon, isIconName, type IconName } from '../../components/ayos/icon';
 import { fonts, radius, type } from '../../constants/design';
 import defaultTipsJson from '../../data/default-tips.json';
 import { useTheme } from '../../data/theme-store';
-import { watchTips, type TipDoc } from '../../lib/firebase/tips';
+import { api } from '../../lib/api';
 
 type UserType = 'motorists' | 'cyclists' | 'pedestrians';
+
+/** GET /api/tips. `audience` is a tab here, or 'all' for every tab. */
+type TipDoc = {
+  id: string;
+  audience: string;
+  order: number;
+  icon: string;
+  category: string;
+  title: string;
+  body: string;
+};
 
 type SafetyTip = {
   id: string;
@@ -18,7 +30,7 @@ type SafetyTip = {
   description: string;
 };
 
-/** Bundled copy of the tips; shown until Firestore answers, or if tips/ is empty or unreachable. */
+/** Bundled copy of the tips; shown until the API answers, or if it has none or is unreachable. */
 const defaultTips = defaultTipsJson as TipDoc[];
 
 function toTip(doc: TipDoc): SafetyTip {
@@ -42,18 +54,21 @@ function groupTips(docs: TipDoc[]): Record<UserType, SafetyTip[]> {
   };
 }
 
-/** Tips from Firestore (tips/{tipId}), falling back to the bundled copy. */
+/**
+ * Tips from the API, falling back to the bundled copy. Loaded again whenever the tab is opened, as
+ * LGU admins can change them; if that fails, the ones that were showing stay.
+ */
 function useTipsByGroup() {
-  const [docs, setDocs] = useState<TipDoc[] | null>(null);
-  useEffect(
-    () =>
-      watchTips(setDocs, (error) => {
-        console.warn('[tips] Could not load tips:', error.message);
-        setDocs(null);
-      }),
-    [],
+  const [docs, setDocs] = useState<TipDoc[]>([]);
+  useFocusEffect(
+    useCallback(() => {
+      api<{ tips: TipDoc[] }>('/api/tips').then(
+        ({ tips }) => setDocs(tips),
+        (error) => console.warn('[tips] Could not load tips:', error.message),
+      );
+    }, []),
   );
-  return groupTips(docs && docs.length > 0 ? docs : defaultTips);
+  return groupTips(docs.length > 0 ? docs : defaultTips);
 }
 
 const groups = [
