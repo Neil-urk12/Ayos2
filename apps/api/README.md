@@ -1,8 +1,7 @@
 # Ayos API
 
 The backend for the resident app and the staff dashboard: Hono on Cloudflare Workers, Drizzle on
-Turso (SQLite), and Better Auth for accounts. It replaces Firebase in phases: the dashboard uses
-it, and so does the app, except for reports.
+Turso (SQLite), and Better Auth for accounts. It replaced Firebase.
 
 ## Setup
 

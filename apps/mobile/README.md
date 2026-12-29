@@ -1,15 +1,14 @@
 # Ayos app
 
-The resident app: Expo SDK 58 with Expo Router. Accounts, safety tips and notifications use the API
-in `apps/api`. Reports still use Firebase, which doesn't know the API's accounts, so until they are
-moved nobody can see or send any. See the root `README.md` for the whole monorepo.
+The resident app: Expo SDK 58 with Expo Router. Everything comes from the API in `apps/api`. See the
+root `README.md` for the whole monorepo.
 
 ## Setup
 
 Set up the API first, as in `apps/api/README.md`. Then, from `apps/mobile`:
 
 ```sh
-cp .env.example .env.local   # the API's address, and your Firebase web app config
+cp .env.example .env.local   # the API's address, and a Mapbox token for the maps
 npx expo run:android         # build the app and install it on a phone or emulator
 ```
 
@@ -64,6 +63,25 @@ account for, and `api` from `src/lib/api.ts` for the rest.
 - iOS keeps the Keychain when an app is deleted, so installing it again can open it signed in.
 
 There's no password reset yet: see [Password reset](../api/README.md#password-reset).
+
+## Reports
+
+`src/data/reports-feed.ts` does everything with reports, without React, so the tests can too.
+`reports-store.tsx` connects it to the screens.
+
+- **Keeping up to date.** The lists, and the report that's open, are loaded again every 30 seconds
+  while the app is in front, when it comes back to the front, and after each change the person makes
+  (`src/lib/poll.ts`). If that fails, what was showing stays. Nothing is kept for the next start.
+- **Sending.** The app makes the report's id, and it stays the same until the report is sent. So trying
+  again after an error can't file it twice. The report opens once the API has it, and its photos follow
+  in the background: the first one, its thumbnail, then the others. If some fail, the report's screen
+  says so, with a button to try again.
+- **The report being filled in** stays while the app runs: after going back, after an error, and when
+  the session ends and the same person signs in again. It's lost when the app is closed, like photos
+  that weren't sent yet.
+- **Already reported?** The app itself looks for reports of the same category nearby. How near is a
+  setting that staff change in the dashboard.
+- **Photos** are shrunk in the app to what the API accepts (`src/lib/photos.ts`).
 
 ## Notifications
 
