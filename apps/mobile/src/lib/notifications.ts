@@ -30,7 +30,7 @@ Notifications.setNotificationHandler({
 
 /**
  * Asks for permission, and returns this phone's Expo push token for the API. Null if notifications
- * aren't available or were refused.
+ * aren't available or were refused. Throws if getting the token failed, which can work later.
  */
 export async function getPushToken(): Promise<string | null> {
   if (Platform.OS !== 'android' || !Device.isDevice) return null;
@@ -45,14 +45,10 @@ export async function getPushToken(): Promise<string | null> {
   const permission = current.granted ? current : await Notifications.requestPermissionsAsync();
   if (!permission.granted) return null;
 
-  try {
-    const projectId = Constants.expoConfig?.extra?.eas?.projectId;
-    return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
-  } catch (error) {
-    // No connection, Expo Go, no Google Play services, or google-services.json missing from the build.
-    console.warn('[notifications] Could not get a push token:', error);
-    return null;
-  }
+  // Fails without a connection, in Expo Go, without Google Play services, or if google-services.json
+  // is missing from the build.
+  const projectId = Constants.expoConfig?.extra?.eas?.projectId;
+  return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
 }
 
 function openReport(response: Notifications.NotificationResponse | null | undefined) {

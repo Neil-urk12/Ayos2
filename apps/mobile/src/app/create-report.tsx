@@ -30,6 +30,7 @@ import {
   categoryLabels,
   categoryOrder,
   formatTime,
+  NO_REPORTS_YET,
   type Category,
   type DraftPhoto,
   type ReportDraft,
@@ -149,7 +150,7 @@ export default function CreateReportScreen() {
           <Text style={styles.guestText} accessibilityRole="alert">
             {isGuest
               ? 'Guests can browse reports but can’t send or join one. To report a problem, sign out and create an account.'
-              : 'You can’t see or send reports in this version of the app yet. That comes back with the next update.'}
+              : NO_REPORTS_YET}
           </Text>
         </View>
       </View>

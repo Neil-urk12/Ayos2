@@ -14,6 +14,7 @@ import {
   categoryLabels,
   categoryOrder,
   formatDistance,
+  NO_REPORTS_YET,
   type Category,
   type Report,
 } from '../../data/reports';
@@ -249,7 +250,9 @@ export default function MapScreen() {
           contentContainerStyle={styles.list}
         >
           {listed.length === 0 ? (
-            <Text style={[styles.empty, { color: colors.textMuted }]}>No open reports here yet.</Text>
+            <Text style={[styles.empty, { color: colors.textMuted }]}>
+              {NO_REPORTS_YET ?? 'No open reports here yet.'}
+            </Text>
           ) : (
             listed.map((report) => (
               <ReportRow

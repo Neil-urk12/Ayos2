@@ -1,3 +1,7 @@
+/** Said wherever reports would be. Remove this, and CAN_SEND, once reports use the API. */
+export const NO_REPORTS_YET: string | null =
+  'You can’t see or send reports in this version of the app yet. That comes back with the next update.';
+
 export type Category = 'road' | 'drainage' | 'streetlight' | 'sidewalk';
 /** 'removed': staff took it down as invalid; hidden from the map and list, shown only to its reporters. */
 export type ReportStatus = 'received' | 'verified' | 'in_progress' | 'resolved' | 'removed';

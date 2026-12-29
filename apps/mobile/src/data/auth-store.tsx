@@ -27,13 +27,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
-    getPushToken()
-      .then((token) => {
-        if (!cancelled && token) return session.addPhone(token);
-      })
-      .catch((error) => console.warn('[auth] Could not turn on notifications:', error));
+    // Stays true once it worked or was refused, so that nobody is asked for permission again.
+    let started = false;
+    const turnOn = () => {
+      if (started) return;
+      started = true;
+      getPushToken()
+        .then((token) => {
+          if (!cancelled && token) return session.addPhone(token);
+        })
+        .catch((error) => {
+          console.warn('[auth] Could not turn on notifications:', error);
+          started = false;
+        });
+    };
+    turnOn();
+    // If that failed, say without a connection, it's tried again when the app comes to the front.
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') turnOn();
+    });
     return () => {
       cancelled = true;
+      subscription.remove();
     };
   }, [userId]);
 
