@@ -1,3 +1,4 @@
+import { useNavigation } from 'expo-router';
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Alert } from 'react-native';
@@ -51,8 +52,12 @@ export function useReport(id: string): ReportView {
   return view?.id === id ? view : { report: null, error: null };
 }
 
-/** Runs one change at a time, and keeps what to tell the person if it fails. */
-export function useAction() {
+/**
+ * Runs one change at a time, and keeps what to tell the person if it fails. If they've left the screen
+ * by then, an alert with this title says it. That does nothing in a browser.
+ */
+export function useAction(failedTitle = 'Couldn’t save your answer') {
+  const navigation = useNavigation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = async (action: () => Promise<unknown>) => {
@@ -63,9 +68,11 @@ export function useAction() {
       await action();
     } catch (cause) {
       console.warn('[reports] That didn’t work:', cause);
-      setError(
-        cause instanceof ApiError ? cause.message : 'Something went wrong. Please try again.',
-      );
+      const message =
+        cause instanceof ApiError ? cause.message : 'Something went wrong. Please try again.';
+      setError(message);
+      // After a sign-out, the sign-in screen says it.
+      if (session.getState().user && !navigation.isFocused()) Alert.alert(failedTitle, message);
     }
     setBusy(false);
   };

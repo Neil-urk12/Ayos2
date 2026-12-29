@@ -61,7 +61,8 @@ export function ReportMap({ reports, userPosition, onOpen, bottomInset = 0 }: Re
 function ReportMarker({ report, onPress }: { report: Report; onPress: () => void }) {
   const showCount = report.reportCount > 1;
   return (
-    <Mapbox.MarkerView coordinate={toPosition(report)} allowOverlap>
+    // Without allowOverlapWithPuck, Mapbox hides reports where the user is, such as one just sent.
+    <Mapbox.MarkerView coordinate={toPosition(report)} allowOverlap allowOverlapWithPuck>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${report.title}, ${report.reportCount} reports`}

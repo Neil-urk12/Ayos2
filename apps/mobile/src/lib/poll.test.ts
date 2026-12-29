@@ -89,6 +89,24 @@ describe('poll', () => {
     expect(loads).toHaveLength(2);
   });
 
+  it('starts over when the app comes to the front during a load', async () => {
+    goTo('background');
+    goTo('active');
+    expect(loads).toHaveLength(2);
+    expect(loads[0].signal.aborted).toBe(true);
+    loads[1].resolve('new');
+    loads[0].resolve('old');
+    await settle();
+    expect(shown).toEqual(['new']);
+  });
+
+  it('goes on while iOS has something over the app', async () => {
+    goTo('inactive');
+    loads[0].resolve('a');
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(loads).toHaveLength(2);
+  });
+
   it('uses an answer that comes in while in the background, but doesn’t go on', async () => {
     goTo('background');
     loads[0].resolve('a');

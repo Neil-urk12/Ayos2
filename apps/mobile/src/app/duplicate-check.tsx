@@ -25,7 +25,7 @@ export default function DuplicateCheckScreen() {
   const draft = useFeed((state) => state.draft);
   const similar = useFeed((state) => state.similar);
   const { isGuest } = useAuth();
-  const { busy, error, run } = useAction();
+  const { busy, error, run } = useAction('Couldn’t send your report');
   // Only at first: sending the draft empties it just before this screen closes.
   const [nothingToSend] = useState(() => similar.length === 0 || !isStarted(draft));
 

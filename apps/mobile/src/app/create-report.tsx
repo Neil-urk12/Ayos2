@@ -123,7 +123,7 @@ export default function CreateReportScreen() {
   }
   if (!description.trim()) missing.description = 'Describe the problem in a few words.';
   const errors = showErrors ? missing : {};
-  const { busy, error, run } = useAction();
+  const { busy, error, run } = useAction('Couldn’t send your report');
   const scrollRef = useRef<ScrollViewInstance>(null);
   // Where each required field sits in the form, so Continue can scroll to the first missing one.
   const [fieldY, setFieldY] = useState<Partial<Record<RequiredField, number>>>({});
@@ -173,8 +173,10 @@ export default function CreateReportScreen() {
     ]);
   };
 
-  const removePhoto = (index: number) => {
-    const remove = () => feed.editDraft({ photos: photos.filter((_, i) => i !== index) });
+  const removePhoto = (photo: DraftPhoto) => {
+    // Not from `photos`: one may have been added while the question was on the screen.
+    const remove = () =>
+      feed.editDraft({ photos: feed.getState().draft.photos.filter((other) => other !== photo) });
     if (Platform.OS === 'web') {
       remove();
       return;
@@ -241,7 +243,7 @@ export default function CreateReportScreen() {
                   accessibilityRole="button"
                   accessibilityLabel={`Photo ${index + 1}, taken ${photo.takenAt}`}
                   accessibilityHint="Removes this photo"
-                  onPress={() => removePhoto(index)}
+                  onPress={() => removePhoto(photo)}
                   style={({ pressed }) => [styles.photo, pressed && styles.pressed]}
                 >
                   <Image

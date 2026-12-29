@@ -50,17 +50,27 @@ let feed: ReportsFeed;
 const offline = () => {
   throw new ApiError(0, 'OFFLINE', 'Couldn’t reach the server.');
 };
-const refuse =
-  (status: number, code: string, mergedInto?: string) =>
-  (): never => {
-    throw new ApiError(status, code, `Refused: ${code}`, mergedInto);
-  };
+const refuse = (status: number, code: string, mergedInto?: string) => (): never => {
+  throw new ApiError(status, code, `Refused: ${code}`, mergedInto);
+};
 const routes = (method = '') =>
   requests.map(({ route }) => route).filter((route) => route.startsWith(method));
 const uploads = () => routes('PUT').map((route) => route.split('/').slice(4).join('/'));
 const bodiesOf = (route: string) =>
   requests.filter((request) => request.route === route).map(({ body }) => body);
 const settle = () => vi.advanceTimersByTimeAsync(0);
+
+/** Keeps the person's photos for a report, like the API: only the same photo can be sent again. */
+function photosOn(id: string, ...before: string[]) {
+  const saved = [...before];
+  for (const position of [0, 1, 2]) {
+    answers[`PUT /api/reports/${id}/photos/${position}`] = ({ body }) => {
+      const sent = new TextDecoder().decode(body as Uint8Array);
+      if ((saved[position] ??= sent) !== sent) refuse(409, 'PHOTO_EXISTS')();
+    };
+  }
+  return saved;
+}
 const errorOf = (action: Promise<unknown>) => action.catch((error: unknown) => error as ApiError);
 
 const OPEN = 'GET /api/reports';
@@ -384,6 +394,7 @@ describe('sending a report', () => {
     { danger: false },
     { category: 'drainage' as const },
     { place: { ...HERE, ...north(5), accuracy: 0, street: 'Gorordo Ave', area: 'Lahug' } },
+    { place: { ...HERE, longitude: 123.897, accuracy: 0, street: 'Gorordo Ave', area: 'Lahug' } },
   ])('says so when it was filed without the change to %o', async (change) => {
     fillIn('one');
     answers[FILE] = (request) => {
@@ -423,8 +434,10 @@ describe('sending a report', () => {
     answers[FILE] = file;
     await feed.send();
     fillIn('two');
+    feed.editDraft({ danger: false });
     late.resolve();
-    await second;
+    // It isn't compared with the next one either.
+    expect(await second).toMatchObject({ asWritten: true });
     expect(feed.getState().draft.photos).toEqual([photo('two')]);
   });
 
@@ -461,15 +474,44 @@ describe('photos that can’t be sent', () => {
   it('doesn’t add a photo twice when only the answer was lost', async () => {
     fillIn('one', 'two');
     const { id } = feed.getState().draft;
-    answers[put(id, 'photos/0')] = offline;
+    const saved = photosOn(id);
+    const encode = vi.spyOn(TextEncoder.prototype, 'encode');
+    const save = answers[put(id, 'photos/0')];
+    answers[put(id, 'photos/0')] = (request) => {
+      save(request);
+      return offline();
+    };
     await feed.send();
     await settle();
     requests = [];
-    answers[put(id, 'photos/0')] = refuse(409, 'PHOTO_EXISTS');
+    answers[put(id, 'photos/0')] = save;
     feed.retryUpload(id);
     await settle();
     expect(uploads()).toEqual(['photos/0', 'thumbnail', 'photos/1']);
+    expect(saved).toEqual(['full file:///one.jpg', 'full file:///two.jpg']);
+    // The two photos and the thumbnail: shrinking one again could give other bytes.
+    expect(encode).toHaveBeenCalledTimes(3);
     expect(failures).toHaveLength(1);
+  });
+
+  it.each([
+    ['refused', ['thumbnail']],
+    ['impossible to make', []],
+  ])('sends the others when the thumbnail is %s', async (_, tried) => {
+    fillIn('one', 'two');
+    const { id } = feed.getState().draft;
+    answers[put(id, 'thumbnail')] = refuse(409, 'NO_PHOTO');
+    if (tried.length === 0) {
+      vi.spyOn(TextEncoder.prototype, 'encode')
+        .mockImplementationOnce(() => new Uint8Array(1))
+        .mockImplementationOnce(() => {
+          throw new Error('out of memory');
+        });
+    }
+    await feed.send();
+    await settle();
+    expect(uploads()).toEqual(['photos/0', ...tried, 'photos/1']);
+    expect(feed.getState().uploads).toEqual({});
   });
 
   it('tries the thumbnail again without the photo', async () => {
@@ -548,6 +590,38 @@ describe('joining a similar report', () => {
     expect(feed.getState().draft.photos).toEqual([]);
   });
 
+  it.each([
+    ['there’s no connection', () => {}],
+    ['the session ends first', () => feed.browse(GUEST)],
+  ])('keeps a photo that didn’t arrive apart from an older one when %s', async (_, interrupt) => {
+    fillIn('new');
+    answers[JOIN] = () => report(A, { mine: true });
+    const saved = photosOn(A, 'old');
+    const first = answers[`PUT /api/reports/${A}/photos/0`];
+    answers[`PUT /api/reports/${A}/photos/0`] = offline;
+    await feed.join(A);
+    interrupt();
+    await settle();
+    expect(feed.getState().uploads[A]).toMatchObject({ busy: false, canRetry: true });
+
+    answers[`PUT /api/reports/${A}/photos/0`] = first;
+    feed.browse('ana');
+    feed.retryUpload(A);
+    await settle();
+    expect(saved).toEqual(['old', 'full file:///new.jpg']);
+    // It would show a photo that isn't the reporter's first.
+    expect(uploads()).not.toContain('thumbnail');
+    expect(feed.getState().uploads).toEqual({});
+  });
+
+  it('makes the thumbnail when the reporter’s first photo hadn’t arrived', async () => {
+    fillIn('one', 'two');
+    answers[JOIN] = () => report(A, { mine: true });
+    await feed.join(A);
+    await settle();
+    expect(uploads()).toEqual(['photos/0', 'thumbnail', 'photos/1']);
+  });
+
   it('says so when the person has no room left for photos', async () => {
     fillIn('one');
     answers[JOIN] = () => report(A, { mine: true });
@@ -590,6 +664,14 @@ describe('joining a similar report', () => {
     });
     expect(feed.getState().similar.map(({ report: { id } }) => id)).toEqual([B, 'AY-CCCCCCCC']);
     expect(feed.getState().draft.photos).toHaveLength(1);
+  });
+
+  it('doesn’t offer the group when staff removed it', async () => {
+    fillIn('one');
+    answers[JOIN] = refuse(409, 'MERGED', B);
+    answers[`GET /api/reports/${B}`] = () => report(B, { status: 'removed' });
+    expect(await errorOf(feed.join(A))).toMatchObject({ message: 'Refused: MERGED' });
+    expect(feed.getState().similar).toEqual([]);
   });
 
   it.each([

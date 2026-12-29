@@ -21,7 +21,7 @@ import { session, useAuth } from '../data/auth-store';
 import { isStarted } from '../data/reports';
 import { useFeed } from '../data/reports-store';
 import { useTheme } from '../data/theme-store';
-import { authErrorMessage } from '../lib/session';
+import { authErrorMessage, SESSION_ENDED } from '../lib/session';
 import { validateEmail } from '../lib/validation';
 
 type Language = 'en' | 'ceb';
@@ -222,7 +222,8 @@ function SignInScreen({
               <FormMessage
                 tone="error"
                 text={
-                  hasDraft
+                  // Staff accounts can't come back for it.
+                  hasDraft && notice === SESSION_ENDED
                     ? `${notice} The report you were filling in is still here: tap + after that.`
                     : notice
                 }
