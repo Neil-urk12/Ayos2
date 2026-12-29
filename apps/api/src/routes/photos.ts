@@ -122,7 +122,8 @@ async function clearCheck(tx: Transaction, reportId: string) {
 export const photoRoutes = new Hono<AppEnv>()
   /**
    * Adds one of the caller's photos, the JPEG as the body. Photos can't be replaced: staff may
-   * already have acted on them. The reporter's first photo starts the photo check.
+   * already have acted on them. Sending the same one again changes nothing, so the app can do that
+   * when it got no answer. The reporter's first photo starts the photo check.
    */
   .put('/:id/photos/:position', requireUser, maxSize(MAX_PHOTO_BYTES), async (c) => {
     const { id: userId } = c.get('user')!;
@@ -143,7 +144,12 @@ export const photoRoutes = new Hono<AppEnv>()
     const taken = await db.query.photos.findFirst({
       where: (t) => and(eq(t.reportId, reportId), eq(t.userId, userId), eq(t.position, position)),
     });
-    if (taken) throw photoExists();
+    if (taken) {
+      const saved = await c.get('files').get(taken.key);
+      if (!saved || !Buffer.from(await saved.arrayBuffer()).equals(file)) throw photoExists();
+      const { id, key, createdAt } = taken;
+      return c.json({ id, url: photoUrl(c, key), position, mine: true, createdAt });
+    }
 
     const startsCheck = report.reporterId === userId && position === 0;
     let photoId: string | undefined;

@@ -106,6 +106,9 @@ signing in, so anyone who has a photo's URL can open it.
 Upload the reporter's first photo before its thumbnail: until the photo is saved, setting the
 thumbnail answers 409 `NO_PHOTO`. Deleting the photo deletes the thumbnail too.
 
+Sending a photo again to the same position changes nothing, so do that when the answer was lost. If
+that position has another photo, the answer is 409 `PHOTO_EXISTS`.
+
 The reporter's first photo starts the photo check (FR-15): a queue job compares it with the photos
 of nearby issue groups, using EmbeddingGemma 2 on Workers AI. `analysisStatus` on the report says
 how it went. It's `pending` until the check is `done`, or `failed` after 4 tries, usually within 2

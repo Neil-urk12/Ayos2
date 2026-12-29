@@ -123,6 +123,22 @@ test('a photo can’t be replaced', async () => {
   expect([...bucket.stored.values()]).toEqual([jpeg('first')]);
 });
 
+test('the same photo can be sent again, for when the answer was lost', async () => {
+  const { as, upload, bucket, queue } = await setup();
+  await as('bob', 'POST', `/reports/${ID}/join`);
+  const first = await upload('alice', 0, jpeg('photo'));
+  const again = await upload('alice', 0, jpeg('photo'));
+  expect(again).toEqual({ status: 200, body: first.body });
+  expect(bucket.stored.size).toBe(1);
+  expect(queue.sent.map((job) => job.type)).toEqual(['check-photo']);
+  // Someone else's is a photo of its own.
+  expect((await upload('bob', 0, jpeg('photo'))).status).toBe(201);
+
+  // If its file is gone, nobody can tell whether it's the same.
+  bucket.stored.clear();
+  expect((await upload('alice', 0, jpeg('photo'))).status).toBe(409);
+});
+
 test('the same photo sent twice at once is saved once', async () => {
   const { app, db, people, bucket, queue } = await setup();
   // The second arrives while the first is being written to R2, past the check that it's free.
