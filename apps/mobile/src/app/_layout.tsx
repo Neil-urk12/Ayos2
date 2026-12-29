@@ -56,10 +56,8 @@ function RootNavigator() {
     return null;
   }
 
-  // When a guard blocks the current screen, redirectTo says where to go. It must be
-  // explicit: the default fallback is the first allowed screen, (tabs), whose URL is
-  // "/" because it has no index route, and "/" is the sign-in screen that was just
-  // blocked, so the router ended up on "Unmatched route".
+  // When a guard blocks the current screen, redirectTo names the one to show instead: sign-in
+  // (index) after signing out, and the tabs after signing in.
   return (
     <ReportsProvider>
       <StatusBar style={isDark ? 'light' : 'dark'} />
@@ -69,14 +67,14 @@ function RootNavigator() {
           contentStyle: { backgroundColor: colors.background },
         }}
       >
-        <Stack.Protected guard={signedIn} redirectTo="/">
+        <Stack.Protected guard={signedIn} redirectTo="index">
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="create-report" />
           <Stack.Screen name="duplicate-check" />
           <Stack.Screen name="pick-location" />
           <Stack.Screen name="report/[id]" />
         </Stack.Protected>
-        <Stack.Protected guard={!signedIn} redirectTo="/map">
+        <Stack.Protected guard={!signedIn} redirectTo="(tabs)">
           <Stack.Screen name="index" />
           <Stack.Screen name="create-account" />
         </Stack.Protected>
