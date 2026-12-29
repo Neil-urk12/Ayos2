@@ -5,7 +5,7 @@ import type { Job } from './src/jobs.ts';
 
 export default defineConfig(({ mode }) => ({
   worker: {
-    name: 'ayos-api',
+    name: 'ayos',
     entrypoint,
     compatibilityDate: '2026-12-17',
     // The staff dashboard, built and added by vite.config.ts. Its files are served without running

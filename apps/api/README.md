@@ -207,9 +207,9 @@ Run `pnpm install` in the repo first, then everything below from `apps/api`.
   which stores the photos: open R2 in the Cloudflare dashboard and complete the checkout.
 - A [Turso](https://turso.tech) account, for the database.
 
-**2. The address.** It will be `https://ayos-api.<your subdomain>.workers.dev`. The subdomain belongs
+**2. The address.** It will be `https://ayos.<your subdomain>.workers.dev`. The subdomain belongs
 to your Cloudflare account: in the Cloudflare dashboard, open Workers & Pages and look for "Your
-subdomain". You can change it there, but do that now rather than later. `ayos-api` is the Worker's
+subdomain". You can change it there, but do that now rather than later. `ayos` is the Worker's
 name in `cloudflare.config.ts`.
 
 **3. The database.** Make a separate one for production, in Turso's web dashboard or with its CLI. You
@@ -268,7 +268,7 @@ correct it in `.env.production` and run the command again.
 (on Windows, use Git Bash). Then give yours its role:
 
 ```sh
-curl https://ayos-api.<your subdomain>.workers.dev/api/auth/sign-up/email \
+curl https://ayos.<your subdomain>.workers.dev/api/auth/sign-up/email \
   -H 'Content-Type: application/json' \
   -d '{"email":"you@lgu.gov.ph","password":"at least 8 characters","name":"Your Name","lgu":"Cebu City"}'
 pnpm set-role:prod you@lgu.gov.ph admin
@@ -281,7 +281,7 @@ pnpm set-role:prod you@lgu.gov.ph admin
 - Reloading the page on All reports shows All reports again.
 - Saving the priority weights works.
 
-If something doesn't, `pnpm exec cf observability tail --worker ayos-api` shows what the API logs
+If something doesn't, `pnpm exec cf observability tail --worker ayos` shows what the API logs
 while you try again.
 
 ### After that
