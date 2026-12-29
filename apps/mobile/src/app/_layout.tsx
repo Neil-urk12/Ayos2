@@ -31,8 +31,6 @@ export default function RootLayout() {
 function RootNavigator() {
   const { signedIn, ready: sessionReady } = useAuth();
   const { colors, isDark } = useTheme();
-  // Tapping a status notification opens that report, once the signed-in screens exist.
-  useOpenReportFromNotification(signedIn);
   const [loaded, error] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
@@ -44,7 +42,11 @@ function RootNavigator() {
 
   // Keep the splash up until fonts load and any saved session has been read from the phone,
   // so signed-in users don't see the sign-in screen flash first.
-  const ready = (loaded || error) && sessionReady;
+  const ready = (loaded || error !== null) && sessionReady;
+
+  // Tapping a status notification opens that report, once the signed-in screens exist. The session is
+  // often read before the fonts load, and opening a report without any screens starts the app twice.
+  useOpenReportFromNotification(signedIn && ready);
 
   useEffect(() => {
     if (ready) {
