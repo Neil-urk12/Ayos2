@@ -52,8 +52,9 @@ Accounts are Better Auth's, under `/api/auth`. `GET /api/me` says who's signed i
   `Authorization: Bearer`. The header is left out for browsers, and the unsigned `token` in the
   body doesn't work.
 
-Either way it's the same session: it ends 7 days after it was last used, when the person signs out, or
-at a password reset.
+Either way it's the same session: it ends 60 days after it was last used, when the person signs out, or
+at a password reset. If a staff computer is lost, `pnpm set-role someone@lgu.gov.ph resident` locks it
+out at once. It stays signed in, though, so making them staff again lets it back in.
 
 ## Reports
 

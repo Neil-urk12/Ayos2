@@ -150,12 +150,12 @@ describe('the app, which has no cookies and sends no Origin', () => {
   test('an active session is renewed without a new token', async () => {
     const { call, db, token } = await setup();
     const day = 24 * 60 * 60 * 1000;
-    await db.update(session).set({ expiresAt: new Date(Date.now() + 5 * day) });
+    await db.update(session).set({ expiresAt: new Date(Date.now() + 58 * day) });
     const response = await call('GET', '/api/me', { ...app, token });
     expect(response.status).toBe(200);
     expect(response.headers.has('set-auth-token')).toBe(false);
     const renewed = (await db.select().from(session)).filter(
-      ({ expiresAt }) => expiresAt.getTime() > Date.now() + 6 * day,
+      ({ expiresAt }) => expiresAt.getTime() > Date.now() + 59 * day,
     );
     expect(renewed.map((row) => row.token)).toEqual([token.split('.')[0]]);
   });
@@ -202,16 +202,16 @@ test('an active session is renewed in the browser as well as in the database', a
   const cookie = await signUp(ana.email);
   expect((await call('GET', '/api/me', { cookie })).headers.getSetCookie()).toEqual([]);
 
-  // Two days after signing in, 5 of the 7 days are left.
+  // Two days after signing in, 58 of the 60 days are left.
   const day = 24 * 60 * 60 * 1000;
-  await db.update(session).set({ expiresAt: new Date(Date.now() + 5 * day) });
+  await db.update(session).set({ expiresAt: new Date(Date.now() + 58 * day) });
   const later = await call('GET', '/api/me', { cookie });
   expect(later.status).toBe(200);
   expect(later.headers.getSetCookie()).toEqual([
-    expect.stringMatching(/^better-auth\.session_token=.+Max-Age=604800/),
+    expect.stringMatching(/^better-auth\.session_token=.+Max-Age=5184000/),
   ]);
   const [renewed] = await db.select().from(session);
-  expect(renewed.expiresAt.getTime()).toBeGreaterThan(Date.now() + 6 * day);
+  expect(renewed.expiresAt.getTime()).toBeGreaterThan(Date.now() + 59 * day);
 });
 
 test('a session deleted while it is being renewed counts as signed out', async () => {
