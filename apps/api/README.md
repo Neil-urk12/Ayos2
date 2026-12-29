@@ -230,8 +230,8 @@ turso db tokens create ayos
 | `TURSO_AUTH_TOKEN`   | Its token                                                                      |
 | `BETTER_AUTH_SECRET` | A new secret, not the one in `.env`; `.env.example` has the command            |
 | `BETTER_AUTH_URL`    | The address from step 2, with `https://`                                       |
-| `WEB_ORIGINS`        | Nothing, but keep the line: the dashboard is on the API's own address          |
-| `EXPO_ACCESS_TOKEN`  | Nothing, unless your Expo project needs it (see `.env.example`); keep the line |
+| `WEB_ORIGINS`        | Delete the line: the dashboard is on the API's own address                     |
+| `EXPO_ACCESS_TOKEN`  | Delete the line unless your Expo project requires a token (see `.env.example`) |
 
 Keep a copy somewhere safe, such as a password manager. Cloudflare won't show the values again.
 
