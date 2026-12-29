@@ -128,6 +128,20 @@ export function questionFor({ status, mine, awaitingConfirmation }: Report) {
   return 'still_there';
 }
 
+/** The note the API leaves when a resident reopens a report: REOPEN_NOTE in apps/api/src/domain.ts. */
+export const REOPEN_NOTE = 'Reopened after you said it is still broken';
+
+/** The latest update from the LGU, or why the report is open again. */
+export function noteFor({ status, statusNote }: Report) {
+  // The reason for a removal is in the report's progress.
+  if (!statusNote || status === 'removed') return null;
+  if (statusNote !== REOPEN_NOTE) return { title: 'Update from the LGU', text: statusNote };
+  // It says "you" to everyone, and stays until staff post an update, even once it's fixed again.
+  return status === 'in_progress'
+    ? { title: 'Reopened', text: 'Someone who reported this said it’s still broken.' }
+    : null;
+}
+
 export function othersCount(report: Report) {
   return report.mine ? report.reportCount - 1 : report.reportCount;
 }

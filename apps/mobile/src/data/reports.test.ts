@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { metresBetween, newReportId, questionFor, type Report } from './reports';
+import {
+  metresBetween,
+  newReportId,
+  noteFor,
+  questionFor,
+  REOPEN_NOTE,
+  type Report,
+} from './reports';
 
 describe('newReportId', () => {
   it('makes ids that the API accepts', () => {
@@ -55,5 +62,35 @@ describe('questionFor', () => {
   it('asks nothing about a removed report, even if it was waiting for an answer', () => {
     expect(ask({ status: 'removed' })).toBe(null);
     expect(ask({ status: 'removed', awaitingConfirmation: true })).toBe(null);
+  });
+});
+
+describe('noteFor', () => {
+  const show = (status: Report['status'], statusNote: string | null) =>
+    noteFor({ status, statusNote } as Report);
+
+  it('shows the update from the LGU, whatever the status', () => {
+    for (const status of ['received', 'verified', 'in_progress', 'resolved'] as const) {
+      expect(show(status, 'Crew on\nthe way')).toEqual({
+        title: 'Update from the LGU',
+        text: 'Crew on\nthe way',
+      });
+      expect(show(status, null)).toBe(null);
+    }
+  });
+
+  it('leaves out the reason for a removal, which the progress has', () => {
+    expect(show('removed', 'Private road')).toBe(null);
+  });
+
+  it('doesn’t say that a resident’s answer came from the LGU', () => {
+    expect(show('in_progress', REOPEN_NOTE)?.title).toBe('Reopened');
+    // The API keeps the note when staff change the status after that.
+    expect(show('resolved', REOPEN_NOTE)).toBe(null);
+  });
+
+  it('has the same reopening note as the API', async () => {
+    const api = await import('../../../api/src/domain');
+    expect(REOPEN_NOTE).toBe(api.REOPEN_NOTE);
   });
 });

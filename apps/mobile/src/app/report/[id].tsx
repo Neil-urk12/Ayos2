@@ -15,6 +15,7 @@ import {
   categoryLabels,
   formatDay,
   formatDayTime,
+  noteFor,
   othersCount,
   questionFor,
   statusLabels,
@@ -116,6 +117,7 @@ export default function ReportScreen() {
 
   const card = [styles.card, { backgroundColor: colors.surface, borderColor: colors.border }];
   const meta = [styles.summaryMeta, { color: colors.textSecondary }];
+  const note = noteFor(report);
   const others = othersCount(report);
   const reporters = report.mine
     ? others > 0
@@ -158,6 +160,18 @@ export default function ReportScreen() {
           </ScrollView>
         ) : !detail && error ? (
           <FormMessage tone="error" text={`Couldn’t load the photos. ${error.message}`} />
+        ) : null}
+
+        {note ? (
+          <View style={[card, styles.panel]}>
+            <Text
+              style={[styles.progressTitle, styles.panelTitle, { color: colors.text }]}
+              accessibilityRole="header"
+            >
+              {note.title}
+            </Text>
+            <Text style={[type.body, { color: colors.text }]}>{note.text}</Text>
+          </View>
         ) : null}
 
         <Question report={report} />
@@ -306,12 +320,12 @@ function ConfirmCard({ group }: { group: Report | ReportDetail }) {
     <View
       style={[
         styles.card,
-        styles.confirm,
+        styles.panel,
         { backgroundColor: colors.surface, borderColor: colors.border },
       ]}
     >
       <Text
-        style={[styles.progressTitle, styles.confirmTitle, { color: colors.text }]}
+        style={[styles.progressTitle, styles.panelTitle, { color: colors.text }]}
         accessibilityRole="header"
       >
         Is it still there?
@@ -398,8 +412,8 @@ const styles = StyleSheet.create({
   missing: { padding: 20, gap: 16 },
   photos: { gap: 10 },
   photo: { width: 150, height: 112 },
-  confirm: { padding: 16, gap: 8 },
-  confirmTitle: { marginBottom: 0 },
+  panel: { padding: 16, gap: 8 },
+  panelTitle: { marginBottom: 0 },
   confirmButtons: { flexDirection: 'row', gap: 10, marginTop: 4 },
   confirmDone: { fontFamily: fonts.medium, fontSize: 15 },
   content: { padding: 16, gap: 16 },
