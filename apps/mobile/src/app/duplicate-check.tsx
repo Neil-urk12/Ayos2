@@ -13,6 +13,7 @@ import {
   formatAgo,
   formatDistance,
   isStarted,
+  noteFor,
   othersCount,
   statusLabels,
 } from '../data/reports';
@@ -72,6 +73,7 @@ export default function DuplicateCheckScreen() {
   // Matches are sorted open first, so this means every match is fixed. Joining a fixed report
   // hides yours from the staff queue, so a problem that came back is filed as a new report.
   const fixed = match.report.status === 'resolved';
+  const note = noteFor(match.report);
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
@@ -120,9 +122,9 @@ export default function DuplicateCheckScreen() {
             </View>
             <View style={styles.statusRow}>
               <StatusBadge status={match.report.status} />
-              {match.report.statusNote ? (
+              {note ? (
                 <Text style={[styles.statusNote, { color: colors.textSecondary }]}>
-                  {match.report.statusNote}
+                  {note.text}
                 </Text>
               ) : null}
             </View>
