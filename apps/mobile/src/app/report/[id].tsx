@@ -13,6 +13,7 @@ import { fonts, radius, type } from '../../constants/design';
 import { useAuth } from '../../data/auth-store';
 import {
   categoryLabels,
+  fixAnswer,
   formatDay,
   formatDayTime,
   noteFor,
@@ -73,7 +74,7 @@ function buildSteps(report: Report): Step[] {
     {
       title: 'Resolved',
       detail: report.resolvedAt
-        ? `Marked fixed ${formatDay(new Date(report.resolvedAt))}${report.awaitingConfirmation ? '' : ' · confirmed by someone who reported it'}`
+        ? `Marked fixed ${formatDay(new Date(report.resolvedAt))}${report.awaitingConfirmation ? '' : ' · confirmed by someone who reported it. If it comes back, report it again.'}`
         : "We'll ask you to confirm it's fixed",
       state: stateFor(3),
     },
@@ -162,6 +163,9 @@ export default function ReportScreen() {
           <FormMessage tone="error" text={`Couldn’t load the photos. ${error.message}`} />
         ) : null}
 
+        {/* Above the note, which can be long: people open this from a notification to answer. */}
+        <Question report={report} />
+
         {note ? (
           <View style={[card, styles.panel]}>
             <Text
@@ -173,8 +177,6 @@ export default function ReportScreen() {
             <Text style={[type.body, { color: colors.text }]}>{note.text}</Text>
           </View>
         ) : null}
-
-        <Question report={report} />
 
         <View style={[card, styles.progress]}>
           <Text style={[styles.progressTitle, { color: colors.text }]} accessibilityRole="header">
@@ -274,7 +276,7 @@ function Question({ report }: { report: Report | ReportDetail }) {
   const question = questionFor(report);
   // Goes by the report itself, because the API's answer to a saved change can get lost. "Still broken"
   // opens it again, and asking if it's still there would then be the same question twice.
-  const saved = question !== 'fixed' && said === (report.status === 'resolved');
+  const saved = said !== null && said === fixAnswer(report);
   const answer = (fixed: boolean) => {
     setSaid(fixed);
     run(() => feed.answerFix(report.id, fixed));

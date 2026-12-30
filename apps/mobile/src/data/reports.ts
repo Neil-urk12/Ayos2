@@ -142,6 +142,13 @@ export function noteFor({ status, statusNote }: Report) {
     : null;
 }
 
+/** What the people who reported it answered to "LGU marked this fixed. Is it?", or null if nobody did. */
+export function fixAnswer({ status, statusNote, awaitingConfirmation }: Report) {
+  if (status === 'resolved') return awaitingConfirmation ? null : true;
+  // Staff can open it again too, but they don't write this note.
+  return status === 'in_progress' && statusNote === REOPEN_NOTE ? false : null;
+}
+
 export function othersCount(report: Report) {
   return report.mine ? report.reportCount - 1 : report.reportCount;
 }
