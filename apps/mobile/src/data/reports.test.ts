@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  fixAnswer,
   metresBetween,
   newReportId,
   noteFor,
@@ -86,11 +87,39 @@ describe('noteFor', () => {
   it('doesn’t say that a resident’s answer came from the LGU', () => {
     expect(show('in_progress', REOPEN_NOTE)?.title).toBe('Reopened');
     // The API keeps the note when staff change the status after that.
-    expect(show('resolved', REOPEN_NOTE)).toBe(null);
+    for (const status of ['received', 'verified', 'resolved'] as const) {
+      expect(show(status, REOPEN_NOTE)).toBe(null);
+    }
   });
 
   it('has the same reopening note as the API', async () => {
     const api = await import('../../../api/src/domain');
     expect(REOPEN_NOTE).toBe(api.REOPEN_NOTE);
+  });
+});
+
+describe('fixAnswer', () => {
+  const answer = (
+    status: Report['status'],
+    statusNote: string | null = null,
+    awaitingConfirmation = false,
+  ) => fixAnswer({ status, statusNote, awaitingConfirmation } as Report);
+
+  it('knows what a reporter answered', () => {
+    expect(answer('resolved')).toBe(true);
+    expect(answer('in_progress', REOPEN_NOTE)).toBe(false);
+  });
+
+  it('is nothing while the report waits, also if it was opened again before', () => {
+    expect(answer('resolved', null, true)).toBe(null);
+    expect(answer('resolved', REOPEN_NOTE, true)).toBe(null);
+  });
+
+  it('doesn’t take what staff did for an answer', () => {
+    expect(answer('in_progress')).toBe(null);
+    expect(answer('in_progress', 'Crew on the way')).toBe(null);
+    expect(answer('verified', REOPEN_NOTE)).toBe(null);
+    // A removal leaves it waiting.
+    expect(answer('removed', 'Private road', true)).toBe(null);
   });
 });
