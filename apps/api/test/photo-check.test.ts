@@ -1,5 +1,5 @@
 // The photo check (FR-15): what starts it, which groups it compares, and what happens when it fails
-// or is delivered twice. Includes the distance cases from functions/tests/test_logic.py.
+// or is delivered twice.
 import { eq } from 'drizzle-orm';
 import { expect, test, vi } from 'vitest';
 

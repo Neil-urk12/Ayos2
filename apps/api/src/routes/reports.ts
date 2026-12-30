@@ -20,9 +20,9 @@ import { listPhotos, photoUrl, withThumbnail } from '../photos.ts';
 import { requiredLine } from '../validation.ts';
 
 /*
- * What residents and guests can do with reports. Replaces the resident half of
- * firebase/firestore.rules. Every change checks and writes in one transaction, and a transaction
- * holds the database's only write lock, so two requests can't both pass the same check.
+ * What residents and guests can do with reports. Every change checks and writes in one transaction,
+ * and a transaction holds the database's only write lock, so two requests can't both pass the same
+ * check.
  */
 
 const lead = alias(reports, 'lead');

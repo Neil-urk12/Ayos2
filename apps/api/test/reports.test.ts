@@ -1,5 +1,4 @@
-// Who may do what with reports, carried over from firebase/tests/rules.test.mjs, and what each
-// change does to the report.
+// Who may do what with reports, and what each change does to the report.
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 

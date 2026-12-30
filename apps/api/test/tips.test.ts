@@ -1,5 +1,4 @@
-// Safety tips: anyone can read them, and only admins can change them. Includes the tips case from
-// firebase/tests/rules.test.mjs.
+// Safety tips: anyone can read them, and only admins can change them.
 import { asc, eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 

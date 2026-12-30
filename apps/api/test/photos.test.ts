@@ -1,5 +1,4 @@
-// Who may add, see and delete report photos, carried over from "report photos" in
-// firebase/tests/rules.test.mjs, and what happens to the files when something fails.
+// Who may add, see and delete report photos, and what happens to the files when something fails.
 import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 

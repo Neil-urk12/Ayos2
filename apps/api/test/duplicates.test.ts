@@ -1,5 +1,4 @@
-// Duplicate review: merging, unmerging and the other decisions. Includes the cases of the "merging
-// duplicates" test in firebase/tests/rules.test.mjs and the dashboard's merge-counts test.
+// Duplicate review: merging, unmerging and the other decisions.
 import { and, eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 

@@ -5,9 +5,8 @@ import type { UserRole } from './domain.ts';
 import { ApiError } from './http.ts';
 
 /**
- * Who may call a route. These replace isResident(), isStaff() and isAdmin() in
- * firebase/firestore.rules. The role is read from the database on every request, so a change
- * applies straight away.
+ * Who may call a route. The role is read from the database on every request, so a change applies
+ * straight away.
  */
 function allow(roles?: readonly UserRole[]): MiddlewareHandler<AppEnv> {
   return async (c, next) => {

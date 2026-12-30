@@ -1,8 +1,5 @@
 packages:
   - apps/*
-  - firebase
 allowBuilds:
-  '@firebase/util': false
   esbuild: false
-  protobufjs: false
   workerd: false

@@ -1,5 +1,5 @@
 // Priority weights and duplicate limits: who may read and change them, what's refused, and the
-// defaults. Includes the settings cases from firebase/tests/rules.test.mjs and test_logic.py.
+// defaults.
 import { eq } from 'drizzle-orm';
 import { expect, onTestFinished, test, vi } from 'vitest';
 

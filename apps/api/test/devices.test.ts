@@ -1,5 +1,4 @@
-// The phones that get someone's notifications. Includes the "push notification tokens" cases of
-// firebase/tests/rules.test.mjs.
+// The phones that get someone's notifications.
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 

@@ -1,5 +1,5 @@
 // Notifications (FR-12, FR-20): what each change tells people, who hears about it, and what happens
-// when Expo or the queue lets us down. Includes the cases of functions/tests/test_logic.py.
+// when Expo or the queue lets us down.
 import { inspect } from 'node:util';
 
 import { eq } from 'drizzle-orm';
