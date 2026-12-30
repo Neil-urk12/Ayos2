@@ -67,9 +67,10 @@ export function MapboxWeb({
   const webRef = useRef<WebViewHandle>(null);
   const loaded = useRef(false);
 
-  // Built once per theme: other changes go through window.ayosUpdate so the map keeps its position.
+  // Built once: later changes go through window.ayosUpdate so the map keeps its position. The colours
+  // stay the ones it opened with, because new HTML would load the map again.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const html = useMemo(() => buildHtml(center, zoom, interactive, colors), [colors]);
+  const html = useMemo(() => buildHtml(center, zoom, interactive, colors), []);
 
   const state = JSON.stringify({ markers, user, followUserOnce, pin, bottomInset });
   const push = () => {
