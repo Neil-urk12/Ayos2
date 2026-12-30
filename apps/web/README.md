@@ -34,8 +34,6 @@ pnpm build       # static build into build/
 pnpm check       # svelte-check
 pnpm lint        # eslint
 pnpm test        # tests, with a stand-in for the API
-pnpm set-staff   # Firebase only: grant or revoke staff access there (scripts/set-staff.mjs)
-pnpm seed        # Firebase only: seed tips and settings/priority (scripts/seed.mjs)
 ```
 
 ## Talking to the API

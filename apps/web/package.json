@@ -15,9 +15,7 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"lint": "eslint .",
-		"test": "vitest run",
-		"set-staff": "node scripts/set-staff.mjs",
-		"seed": "node scripts/seed.mjs"
+		"test": "vitest run"
 	},
 	"dependencies": {
 		"leaflet": "1.9.4"
@@ -32,7 +30,6 @@
 		"eslint": "^10.4.1",
 		"eslint-config-prettier": "^10.1.8",
 		"eslint-plugin-svelte": "^3.19.0",
-		"firebase-admin": "^14.5.1",
 		"globals": "^17.6.0",
 		"svelte": "^5.57.2",
 		"svelte-check": "^4.6.0",
